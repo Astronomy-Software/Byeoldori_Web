@@ -1,5 +1,5 @@
 import { apiFetch } from "./client";
-import type { BaseResponse, ReviewResponse, EducationResponse } from "@/types/api";
+import type { ReviewResponse, EducationResponse } from "@/types/api";
 
 export async function getReviewsByObject(
   objectName: string,

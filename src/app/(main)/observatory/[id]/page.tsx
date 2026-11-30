@@ -16,6 +16,7 @@ import { loadScriptOnce } from "@/lib/load-script";
 import { authorLabel } from "@/lib/community/comments";
 import { hourlyPrecipLabel } from "@/lib/weather/hourly-precip";
 import { groupMidForecastByDate, midPrecipText } from "@/lib/weather/mid-forecast";
+import { currentHourTmefKst, mergeHourlyForecast, type HourlyItem } from "@/lib/weather/hourly-merge";
 import { goBack } from "@/lib/navigation/in-app-history";
 import { parseSiteId, siteLoadErrorKind, type SiteLoadError } from "@/lib/observatory/site-load";
 import type {
@@ -73,16 +74,6 @@ function formatHM(tmef: string): string {
 function fmtDate(s: string): string {
   return `${s.slice(4, 6)}/${s.slice(6, 8)}`;
 }
-
-type HourlyItem = {
-  tmef: string;
-  sky: number | null;
-  pty: number | null;
-  temp: number | null;
-  pop: number | null; // 강수확률(%) — 단기예보에만 있다
-  rainMm: number | null; // 1시간 강수량(mm) — 초단기예보
-  suit: number;
-};
 
 const SITE_REVIEW_PAGE_SIZE = 20;
 // 관측지별 후기 API(/observationsites/{id}/reviews)가 없는 서버(배포 전)일 때만 쓰는 예전 방식:
@@ -228,39 +219,12 @@ export default function ObservatoryDetailPage() {
   };
   const hasMoreReviews = reviewsTotal !== null && reviews.length < reviewsTotal;
 
-  // 시간별 예보: ultra 전체 + ultra 종료 이후의 short만 이어붙임 (과거·중복 항목 제거)
-  const ultraList = forecast?.ultraForecastResponse ?? [];
-  const now = new Date();
-  const nowTmef = [
-    now.getFullYear(),
-    String(now.getMonth() + 1).padStart(2, "0"),
-    String(now.getDate()).padStart(2, "0"),
-    String(now.getHours()).padStart(2, "0"),
-    String(now.getMinutes()).padStart(2, "0"),
-  ].join("");
-  const lastUltraTmef = ultraList.length > 0 ? ultraList[ultraList.length - 1].tmef : nowTmef;
-  const hourlyItems: HourlyItem[] = [
-    ...ultraList.map((u) => ({
-      tmef: u.tmef,
-      sky: u.sky,
-      pty: u.pty,
-      temp: u.t1h,
-      pop: null,
-      rainMm: u.rn1,
-      suit: u.suitability,
-    })),
-    ...(forecast?.shortForecastResponse ?? [])
-      .filter((s) => s.tmef > lastUltraTmef)
-      .map((s) => ({
-        tmef: s.tmef,
-        sky: s.sky,
-        pty: s.pty,
-        temp: s.tmp,
-        pop: s.pop,
-        rainMm: null,
-        suit: s.suitability,
-      })),
-  ];
+  // 시간별 예보: 초단기를 우선 쓰고 초단기에 없는 시각은 단기로 채운다(지난 시각 제외, 시각순)
+  const hourlyItems: HourlyItem[] = mergeHourlyForecast(
+    forecast?.ultraForecastResponse ?? [],
+    forecast?.shortForecastResponse ?? [],
+    currentHourTmefKst(),
+  );
 
   if (id !== null && loading) {
     return (
