@@ -1,6 +1,5 @@
 import { apiFetch } from "./client";
 import type {
-  BaseResponse,
   PlanDetailDto,
   MonthDaySummaryDto,
   CreatePlanRequest,

@@ -354,7 +354,6 @@ function ProgramAuthorInner() {
     } catch {
       // 손상된 스냅샷은 무시
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchParams]);
 
   // 자동저장: 서버에 아직 저장 안 된 새 초안만 로컬 스냅샷으로 보호(디바운스 1.5s).

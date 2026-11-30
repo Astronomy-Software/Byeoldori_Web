@@ -8,7 +8,6 @@ import type {
   FindEmailResponse,
   ResetPasswordToEmailRequest,
   SocialLoginRequest,
-  ApiResponse,
 } from "@/types/api";
 
 export async function login(body: LoginRequest): Promise<LoginResponse> {
