@@ -304,8 +304,10 @@ function ProgramAuthorInner() {
   // iframe→parent postMessage 리스너 (별 선택)
   useEffect(() => {
     const handler = (e: MessageEvent) => {
+      // 같은 출처의 별지도 iframe 이 보낸 것만 받는다(다른 창이 보낸 메시지·문자열이 아닌 값은 무시)
+      if (e.origin !== window.location.origin) return;
       if (e.data?.type === "BYEOLDORI_STAR_SELECTED") {
-        setSelectedStar(e.data.name || null);
+        setSelectedStar(typeof e.data.name === "string" && e.data.name ? e.data.name : null);
       }
     };
     window.addEventListener("message", handler);

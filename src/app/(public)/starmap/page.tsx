@@ -117,6 +117,9 @@ export default function StarMapPage() {
   const closingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const [stelReady, setStelReady] = useState(false);
+  // 마스코트(Live2D)는 별지도 엔진이 준비된 뒤에 불러온다. 둘을 동시에 불러오면 첫 로딩에서 서로 느려진다.
+  // 엔진이 실패해도 마스코트는 보여 주고, 한 번 띄운 뒤에는 다시 시도해도 내리지 않는다.
+  const [mascotReady, setMascotReady] = useState(false);
   // 엔진이 제한 시간 안에 준비되지 않음(WebGL 미지원·로드 실패 등). 다시 시도하면 iframe을 새로 띄운다.
   const [stelFailed, setStelFailed] = useState(false);
   const [stelAttempt, setStelAttempt] = useState(0);
@@ -187,6 +190,7 @@ export default function StarMapPage() {
 
     ctrl.waitForReady(60000).then((ready) => {
       if (cancelled) return;
+      setMascotReady(true);
       if (!ready) {
         console.warn("[StarMap] Stellarium 준비 타임아웃");
         setStelFailed(true);
@@ -214,8 +218,10 @@ export default function StarMapPage() {
   // iframe→parent postMessage 리스너
   useEffect(() => {
     const handler = (e: MessageEvent) => {
+      // 같은 출처의 별지도 iframe 이 보낸 것만 받는다(다른 창이 보낸 메시지·문자열이 아닌 값은 무시)
+      if (e.origin !== window.location.origin) return;
       if (e.data?.type === "BYEOLDORI_STAR_SELECTED") {
-        setSelectedStar(e.data.name || null);
+        setSelectedStar(typeof e.data.name === "string" && e.data.name ? e.data.name : null);
       }
     };
     window.addEventListener("message", handler);
@@ -529,8 +535,8 @@ export default function StarMapPage() {
         </div>
       )}
 
-      {/* Live2D 캐릭터 — 스텝이 지정한 위치로 이동, "hidden"이면 렌더 생략 */}
-      {characterPosition !== "hidden" && (
+      {/* Live2D 캐릭터 — 스텝이 지정한 위치로 이동, "hidden"이면 렌더 생략. 엔진 준비(또는 실패) 뒤에 띄운다 */}
+      {mascotReady && characterPosition !== "hidden" && (
         <Live2DCharacter
           className={`${CHARACTER_BASE} ${CHARACTER_X[characterPosition]} ${charVertical}`}
         />
