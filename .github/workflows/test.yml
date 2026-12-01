@@ -29,3 +29,33 @@ jobs:
 
       - name: Unit tests
         run: npm test
+
+  # 배포와 같은 방식(webpack + OpenNext)으로 빌드한 Worker 를 실제로 띄워 주요 화면·정적 파일·이미지 응답을 확인한다.
+  # 빌드는 성공하는데 실행하면 전부 500 나던 회귀를 머지 전에 잡는다. 배포하지 않고 시크릿도 쓰지 않는다.
+  cf-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build for Cloudflare
+        run: npm run cf:build
+        env:
+          NEXT_PUBLIC_SITE_URL: https://byeoldori.com
+          NEXT_PUBLIC_API_URL: https://api.byeoldori.com
+          NEXT_TELEMETRY_DISABLED: "1"
+
+      - name: Run the Worker and check responses
+        run: bash scripts/cf-smoke.sh
+        env:
+          WRANGLER_SEND_METRICS: "false"
