@@ -67,3 +67,6 @@ vendor/stellarium-web-engine/**/dist/
 .dev.vars
 cloudflare-env.d.ts
 .wrangler
+
+# scripts/cf-smoke.sh 가 남기는 로그
+cf-smoke.log
