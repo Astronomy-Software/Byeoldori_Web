@@ -12,12 +12,17 @@ function loadCubism4Core(): Promise<void> {
     const existing = document.querySelector('script[src*="live2dcubismcore"]');
     if (existing) {
       existing.addEventListener("load", () => resolve());
+      existing.addEventListener("error", () => reject(new Error("Cubism4 코어 로드 실패")));
       return;
     }
     const script = document.createElement("script");
     script.src = "https://cubism.live2d.com/sdk-web/cubismcore/live2dcubismcore.min.js";
     script.onload = () => resolve();
-    script.onerror = () => reject(new Error("Cubism4 코어 로드 실패"));
+    script.onerror = () => {
+      // 실패한 태그를 남겨 두면 다음 마운트가 오지 않을 load 를 기다린다 → 걷어낸다
+      script.remove();
+      reject(new Error("Cubism4 코어 로드 실패"));
+    };
     document.head.appendChild(script);
   });
 }
@@ -36,6 +41,7 @@ export function Live2DCharacter({
 
     let app: import("pixi.js").Application | null = null;
     let cancelled = false;
+    characterManager.beginLoading();
 
     (async () => {
       try {
