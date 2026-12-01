@@ -3,6 +3,7 @@ import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import { Toaster } from "@/components/ui/sonner";
 import { OG_IMAGE } from "@/lib/seo";
+import { siteUrl } from "@/lib/seo";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -15,7 +16,6 @@ const geistMono = Geist_Mono({
 });
 
 // 프로덕션 정식 도메인. 프리뷰 등에서만 NEXT_PUBLIC_SITE_URL로 오버라이드한다.
-const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? "https://byeoldori.com";
 
 export const metadata: Metadata = {
   metadataBase: new URL(siteUrl),

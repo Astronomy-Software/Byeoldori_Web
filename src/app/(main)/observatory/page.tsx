@@ -7,6 +7,7 @@ import type { ObservationSite } from "@/types/api";
 import { loadScriptOnce } from "@/lib/load-script";
 import { Input } from "@/components/ui/input";
 import { MapPin, Search, Lamp, X, LocateFixed } from "lucide-react";
+import { escapeHtml } from "@/lib/html-escape";
 
 declare global {
   interface Window {
@@ -92,7 +93,7 @@ function cardMarkerHtml(name: string, rating?: number | null): string {
           <span style="
             color:#e2e8f0;font-size:10px;font-weight:600;
             overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;
-          ">${name}</span>
+          ">${escapeHtml(name)}</span>
           <span style="color:#facc15;font-size:10px;font-weight:700;white-space:nowrap;flex-shrink:0">
             ★ ${ratingStr}
           </span>

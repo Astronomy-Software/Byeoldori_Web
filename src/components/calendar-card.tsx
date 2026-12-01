@@ -4,6 +4,7 @@ import { useMemo } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { calendarDayLabel } from "@/lib/calendar/day-label";
+import { kstDateParts } from "@/lib/kst";
 
 interface CalendarCardProps {
   year: number;
@@ -37,11 +38,9 @@ export function CalendarCard({
     return cells;
   }, [year, month]);
 
-  const today = new Date();
-  const todayStr =
-    today.getFullYear() === year && today.getMonth() + 1 === month
-      ? String(today.getDate())
-      : null;
+  // "오늘"은 기기 시간대가 아니라 KST 기준(일정·예보가 KST 다)
+  const today = kstDateParts();
+  const todayStr = today.year === year && today.month === month ? String(today.day) : null;
 
   return (
     <div className="rounded-2xl border border-border-default bg-surface-1 p-4">
