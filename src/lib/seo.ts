@@ -1,8 +1,9 @@
 import type { Metadata } from "next";
 
 // 프로덕션 정식 도메인. 프리뷰 등에서만 NEXT_PUBLIC_SITE_URL로 오버라이드한다.
+// 값이 비었거나 끝에 / 가 붙어 있어도 깨지지 않게 정규화한다(빈 문자열이면 new URL 이 예외, 끝 / 는 //sitemap.xml).
 export const siteUrl =
-  process.env.NEXT_PUBLIC_SITE_URL ?? "https://byeoldori.com";
+  (process.env.NEXT_PUBLIC_SITE_URL ?? "").trim().replace(/\/+$/, "") || "https://byeoldori.com";
 
 export const SITE_NAME = "별도리";
 

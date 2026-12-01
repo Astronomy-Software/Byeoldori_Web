@@ -140,7 +140,7 @@ export default function PostDetailPage() {
     if (!post) return;
     try {
       const res: LikeToggleResponse = await toggleLike(postId);
-      setPost({ ...post, liked: res.liked, likeCount: res.likes });
+      setPost((p) => (p ? { ...p, liked: res.liked, likeCount: res.likes } : p));
     } catch {
       toast.error("좋아요 처리에 실패했습니다.");
     }
@@ -158,7 +158,7 @@ export default function PostDetailPage() {
       setComments((prev) => mergeComments(prev, [res]));
       setNewComment("");
       setReplyTo(null);
-      if (post) setPost({ ...post, commentCount: post.commentCount + 1 });
+      setPost((p) => (p ? { ...p, commentCount: p.commentCount + 1 } : p));
     } catch (e) {
       toast.error(clientErrorMessage(e, "댓글 작성에 실패했습니다."));
     } finally {
@@ -187,7 +187,7 @@ export default function PostDetailPage() {
       await deleteComment(postId, commentId);
       // 서버는 soft delete — 대댓글은 남고 본문만 "삭제된 댓글입니다."로 바뀐다.
       setComments((prev) => markCommentDeleted(prev, commentId));
-      if (post) setPost({ ...post, commentCount: Math.max(0, post.commentCount - 1) });
+      setPost((p) => (p ? { ...p, commentCount: Math.max(0, p.commentCount - 1) } : p));
     } catch {
       toast.error("댓글 삭제에 실패했습니다.");
     }

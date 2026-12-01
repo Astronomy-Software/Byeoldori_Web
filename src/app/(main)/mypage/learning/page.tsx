@@ -33,7 +33,13 @@ export default function LearningHistoryPage() {
     setError(false);
     try {
       const res = await listMyQuizAttempts(p, PAGE_SIZE);
-      setItems((prev) => (p === 0 ? res.content : [...prev, ...res.content]));
+      // 보는 동안 새 응시가 생기면 페이지 경계가 밀려 같은 항목이 다시 온다 → 이미 있는 것은 뺀다
+      setItems((prev) => {
+        if (p === 0) return res.content;
+        const keyOf = (a: (typeof res.content)[number]) => a.attemptId ?? `${a.programId}-${a.createdAt}`;
+        const seen = new Set(prev.map(keyOf));
+        return [...prev, ...res.content.filter((a) => !seen.has(keyOf(a)))];
+      });
       setPage(res.page);
       setTotalPages(res.totalPages);
       setTotalElements(res.totalElements);

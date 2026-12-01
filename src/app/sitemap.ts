@@ -1,6 +1,6 @@
 import type { MetadataRoute } from "next";
+import { siteUrl } from "@/lib/seo";
 
-const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? "https://byeoldori.com";
 
 export default function sitemap(): MetadataRoute.Sitemap {
   const lastModified = new Date();

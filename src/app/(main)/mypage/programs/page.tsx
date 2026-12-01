@@ -43,7 +43,9 @@ export default function MyProgramsPage() {
     setError(false);
     try {
       const res = await listPrograms({ mine: true, page: p, size: PAGE_SIZE });
-      setItems((prev) => (p === 0 ? res.content : [...prev, ...res.content]));
+      setItems((prev) =>
+        p === 0 ? res.content : [...prev, ...res.content.filter((n) => !prev.some((o) => o.id === n.id))],
+      );
       setPage(res.page);
       setTotalPages(res.totalPages);
     } catch {
