@@ -55,5 +55,10 @@
     "tailwindcss": "^4",
     "typescript": "^5",
     "wrangler": "^4.164.0"
+  },
+  "overrides": {
+    "pixi-live2d-display": {
+      "gh-pages": "^6.3.0"
+    }
   }
 }
