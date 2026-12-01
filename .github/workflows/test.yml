@@ -10,7 +10,31 @@ on:
       - "docs/**"
 
 jobs:
+  # 패키지를 설치하기 전에 잠금 파일을 검사한다(나온 지 14일, 악성 신고, 받는 곳). 통과해야 아래 작업들이 npm ci 를 한다.
+  # 한계: Vercel 은 이 CI 와 따로 설치하므로 막지 못한다(scripts/check-dependencies.mjs 머리 주석).
+  dependencies:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Check dependencies before any install
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          git fetch --no-tags --depth=1 origin "$BASE_SHA"
+          git show FETCH_HEAD:package-lock.json > "$RUNNER_TEMP/base-lock.json"
+          node scripts/check-dependencies.mjs --base "$RUNNER_TEMP/base-lock.json"
+
   test:
+    needs: dependencies
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -33,6 +57,7 @@ jobs:
   # 배포와 같은 방식(webpack + OpenNext)으로 빌드한 Worker 를 실제로 띄워 주요 화면·정적 파일·이미지 응답을 확인한다.
   # 빌드는 성공하는데 실행하면 전부 500 나던 회귀를 머지 전에 잡는다. 배포하지 않고 시크릿도 쓰지 않는다.
   cf-smoke:
+    needs: dependencies
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:

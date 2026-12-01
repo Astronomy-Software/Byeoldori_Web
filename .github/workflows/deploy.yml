@@ -23,12 +23,24 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          # 직전 main 의 잠금 파일과 비교하려면 부모 커밋이 필요하다
+          fetch-depth: 2
 
       - uses: actions/setup-node@v4
         with:
           # wrangler 4.x 는 Node 22 이상 요구. Actions 러너 기본도 24이므로 24로 맞춘다.
           node-version: 24
           cache: npm
+
+      # 설치 전에 한 번 더 검사한다. PR 을 검사한 뒤에 악성으로 신고된 버전도 여기서 멈춘다.
+      # 조회에 실패해도 배포하지 않는다(서비스 중인 버전은 그대로). 잠시 뒤 이 실행을 다시 돌리면 된다.
+      - name: Check dependencies before install
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          git show HEAD^1:package-lock.json > "$RUNNER_TEMP/base-lock.json"
+          node scripts/check-dependencies.mjs --base "$RUNNER_TEMP/base-lock.json"
 
       - name: Install dependencies
         run: npm ci
