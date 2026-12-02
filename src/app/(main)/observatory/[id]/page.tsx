@@ -16,7 +16,7 @@ import { loadScriptOnce } from "@/lib/load-script";
 import { authorLabel } from "@/lib/community/comments";
 import { hourlyPrecipLabel } from "@/lib/weather/hourly-precip";
 import { groupMidForecastByDate, midPrecipText } from "@/lib/weather/mid-forecast";
-import { currentHourTmefKst, mergeHourlyForecast, type HourlyItem } from "@/lib/weather/hourly-merge";
+import { currentHourTmefKst, formatIssue, mergeHourlyForecast, oldestStaleIssue, type HourlyItem } from "@/lib/weather/hourly-merge";
 import { goBack } from "@/lib/navigation/in-app-history";
 import { parseSiteId, siteLoadErrorKind, type SiteLoadError } from "@/lib/observatory/site-load";
 import type {
@@ -225,6 +225,8 @@ export default function ObservatoryDetailPage() {
     forecast?.shortForecastResponse ?? [],
     currentHourTmefKst(),
   );
+  // 기상청 응답이 늦어 일부 칸이 이전 발표 값이면 알린다(서버가 발표시각을 보낼 때만)
+  const staleIssue = oldestStaleIssue(hourlyItems);
 
   if (id !== null && loading) {
     return (
@@ -398,6 +400,11 @@ export default function ObservatoryDetailPage() {
         {(forecastLoading || hourlyItems.length > 0) && (
           <section>
             <h2 className="mb-2 text-sm font-semibold text-text-primary">시간별 예보</h2>
+            {staleIssue && (
+              <p className="-mt-1 mb-2 text-xs text-text-tertiary">
+                기상청 응답이 늦어 일부 시각은 이전 발표({formatIssue(staleIssue)}) 값입니다.
+              </p>
+            )}
             {forecastLoading && hourlyItems.length === 0 ? (
               <div className="flex gap-2 overflow-x-auto pb-1">
                 {Array.from({ length: 8 }).map((_, i) => (

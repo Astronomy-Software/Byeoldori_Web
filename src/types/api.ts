@@ -246,6 +246,8 @@ export interface UltraForecastItem {
   reh: number | null;
   sky: number | null;
   suitability: number;
+  // 이 값을 받은 발표시각(YYYYMMDDHHmm). 기상청 응답이 늦어 이전 발표 값을 유지한 시각은 이전 발표시각이다. 예전 서버는 보내지 않는다.
+  tmfc?: string | null;
 }
 
 export interface ShortForecastItem {
@@ -262,6 +264,8 @@ export interface ShortForecastItem {
   sno?: number | null;
   reh: number | null;
   suitability: number;
+  // 이 값을 받은 발표시각(YYYYMMDDHHmm). 예전 서버는 보내지 않는다.
+  tmfc?: string | null;
 }
 
 export interface MidForecastItem {
