@@ -3,7 +3,8 @@ import type { NextConfig } from "next";
 const isProd = process.env.NODE_ENV === "production";
 
 // 완만한 CSP — 앱을 깨지 않도록 안전 위주로 구성.
-// script: Next 런타임/일부 라이브러리용 inline·eval 허용 + 네이버 지도·Live2D CDN
+// script: Next 런타임/일부 라이브러리용 inline·eval 허용 + 네이버 지도·Live2D CDN + Cloudflare Web Analytics 비컨
+//   (Cloudflare 가 자동으로 넣는 static.cloudflareinsights.com/beacon.min.js/<버전>. 수집 전송은 같은 도메인 /cdn-cgi/rum 이라 connect 는 'self')
 // img: data/blob 및 https 전반 허용 (네이버 지도 타일·백엔드 썸네일·아바타 등)
 // connect: 자체 프록시(/api) 및 백엔드·네이버 지도 API
 // frame: 자체 stellarium iframe
@@ -13,7 +14,7 @@ const csp = [
   "object-src 'none'",
   "form-action 'self'",
   "frame-ancestors 'self'",
-  "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://openapi.map.naver.com https://oapi.map.naver.com https://*.pstatic.net https://navermaps.github.io https://cubism.live2d.com",
+  "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://openapi.map.naver.com https://oapi.map.naver.com https://*.pstatic.net https://navermaps.github.io https://cubism.live2d.com https://static.cloudflareinsights.com",
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob: https:",
   "font-src 'self' data:",

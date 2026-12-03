@@ -33,6 +33,12 @@ export default function PrivacyPage() {
             퀴즈 응시 기록, 게시글·댓글·좋아요, 마지막 로그인 시각과 로그인 유지용 세션 정보
           </li>
         </ul>
+        <p className="text-muted-foreground">
+          웹사이트 방문 통계: 웹사이트를 개선하기 위해 Cloudflare Web Analytics 로 방문한 페이지 주소,
+          유입 경로(참조 페이지), 브라우저·기기 종류, 국가, 페이지 로딩 성능을 집계합니다. 쿠키나 브라우저
+          저장소를 쓰지 않고, 주소의 검색어(쿼리 문자열)와 개인을 알아볼 수 있는 정보는 수집하지 않으며,
+          집계된 통계로만 봅니다.
+        </p>
       </section>
 
       <section className="space-y-2">
@@ -82,7 +88,7 @@ export default function PrivacyPage() {
           <li>카카오 — 소셜 로그인 인증</li>
           <li>네이버 — 소셜 로그인 인증</li>
           <li>Oracle Cloud Infrastructure — 서버·데이터베이스 운영, 백업 보관</li>
-          <li>Cloudflare — 웹사이트 호스팅·전송, 문의 메일 전달</li>
+          <li>Cloudflare — 웹사이트 호스팅·전송, 문의 메일 전달, 웹사이트 방문 통계 집계</li>
         </ul>
       </section>
 
@@ -102,7 +108,7 @@ export default function PrivacyPage() {
         </ul>
       </section>
 
-      <p className="text-xs text-muted-foreground">시행일: 2026년 11월 6일 (이전: 2026년 5월 1일)</p>
+      <p className="text-xs text-muted-foreground">시행일: 2026년 12월 3일 (이전: 2026년 11월 6일, 2026년 5월 1일)</p>
     </article>
   );
 }
