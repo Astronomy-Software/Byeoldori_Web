@@ -59,6 +59,10 @@
   "overrides": {
     "pixi-live2d-display": {
       "gh-pages": "^6.3.0"
-    }
+    },
+    "ws@8": "8.23.0",
+    "brace-expansion@1": "1.1.22",
+    "brace-expansion@5": "5.0.13",
+    "@humanfs/node": "0.16.8"
   }
 }
