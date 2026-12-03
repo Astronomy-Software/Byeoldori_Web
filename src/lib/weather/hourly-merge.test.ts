@@ -76,3 +76,72 @@ test("formatIssue: 발표시각을 짧게", () => {
   assert.equal(formatIssue("202612020800"), "12/2 08:00");
   assert.equal(formatIssue("202611301730"), "11/30 17:30");
 });
+
+// ── 2026-12-02 오전 실제 상황 재현(기상청 504·503 장애) ──
+// 12:41 KST 군산: 초단기는 09:33 부터 받지 못해 08:30 발표분(09~12시)만 남았고, 단기는 11시 발표를 일부만 받아
+// 나머지 시각은 08시 발표분을 유지했다. 그날 오후 확인한 하늘 상태: 초단기 흐림(4), 단기 맑음(1).
+const now1241 = new Date("2026-12-02T03:41:00Z"); // KST 12:41
+const ultraAt = (h: string, tmfc: string | null, sky = 4, suitability = 38) =>
+  ({ tmef: `20261202${h}00`, sky, pty: 0, t1h: 16, rn1: 0, suitability, tmfc });
+const shortAt = (day: string, h: string, tmfc: string | null, sky = 1, suitability = 95) =>
+  ({ tmef: `${day}${h}00`, sky, pty: 0, tmp: 18, pop: 0, suitability, tmfc });
+
+test("12/2 오전 재현: 장애로 오래된 발표 값이 섞이면 가장 오래된 발표시각을 안내한다", () => {
+  const ultra = ["09", "10", "11", "12"].map((h) => ultraAt(h, "202612020830"));
+  const short = [
+    shortAt("20261202", "12", "202612020800"),
+    shortAt("20261202", "13", "202612020800"),
+    shortAt("20261202", "14", "202612021100"),
+    shortAt("20261202", "15", "202612020800"),
+  ];
+  const items = mergeHourlyForecast(ultra, short, currentHourTmefKst(now1241));
+
+  // 지난 시각(09~11시)은 버리고, 12시는 초단기(08:30 발표), 13시부터는 단기
+  assert.deepEqual(items.map((i) => [i.tmef.slice(8, 10), i.source, i.tmfc]), [
+    ["12", "ultra", "202612020830"],
+    ["13", "short", "202612020800"],
+    ["14", "short", "202612021100"],
+    ["15", "short", "202612020800"],
+  ]);
+  // 초단기 08:30 은 4시간 11분 전(기준 2시간 초과), 단기 08:00 은 4시간 41분 전(기준 4시간 초과) → 더 오래된 08:00
+  const stale = oldestStaleIssue(items, now1241);
+  assert.equal(stale, "202612020800");
+  assert.equal(formatIssue(stale!), "12/2 08:00");
+});
+
+test("12/2 오전 재현: 초단기만 오래됐고 단기는 최근이면 초단기 발표시각을 안내한다", () => {
+  const items = mergeHourlyForecast(
+    [ultraAt("12", "202612020830"), ultraAt("13", "202612020830")],
+    [shortAt("20261202", "14", "202612021100")],
+    currentHourTmefKst(now1241),
+  );
+  assert.equal(oldestStaleIssue(items, now1241), "202612020830");
+});
+
+test("12/2 오후 재현: 정상 갱신(초단기 12:30, 단기 11:00)이면 안내하지 않는다", () => {
+  const items = mergeHourlyForecast(
+    ["13", "14", "15"].map((h) => ultraAt(h, "202612021230")),
+    ["16", "17", "18"].map((h) => shortAt("20261202", h, "202612021100")),
+    currentHourTmefKst(now1241),
+  );
+  assert.equal(oldestStaleIssue(items, now1241), null);
+});
+
+test("12/2 재현: 초단기가 모두 지난 시각이면(서버가 1개만 남김) 화면에는 단기만 보이고 안내는 단기 기준이다", () => {
+  const items = mergeHourlyForecast(
+    [ultraAt("11", "202612020830")],            // 서버가 남긴 가장 최근 지난 시각
+    [shortAt("20261202", "13", "202612021100"), shortAt("20261202", "14", "202612021100")],
+    "202612021300",
+  );
+  assert.deepEqual(items.map((i) => i.source), ["short", "short"]);
+  assert.equal(oldestStaleIssue(items, new Date("2026-12-02T04:10:00Z")), null);
+});
+
+test("12/2 재현: 같은 시각에 초단기(흐림)와 단기(맑음)가 다르면 화면은 초단기 점수를 쓴다", () => {
+  const items = mergeHourlyForecast(
+    [ultraAt("13", "202612021230", 4, 38)],
+    [shortAt("20261202", "13", "202612021100", 1, 95), shortAt("20261202", "14", "202612021100", 1, 96)],
+    "202612021300",
+  );
+  assert.deepEqual(items.map((i) => [i.tmef.slice(8, 10), i.suit, i.sky]), [["13", 38, 4], ["14", 96, 1]]);
+});
