@@ -13,3 +13,11 @@ export function isLowQualityPost(title: string, plainContent?: string | null): b
   if (plainContent == null) return false;
   return [...plainContent.replace(/\s+/g, " ").trim()].length < MIN_CONTENT;
 }
+
+// 상세 메타(noindex)·사이트맵·목록 링크가 함께 쓰는 하나의 판정.
+// 목록 응답은 자유게시판 글에만 본문 요약(contentSummary, 본문 평문 앞부분)을 주고, 상세 조회는 조회수를 올리므로
+// 사이트맵에서 글마다 상세를 받을 수 없다. 그래서 세 곳 모두 같은 입력(제목 + 자유게시판만 본문)으로 판정해 결과가 어긋나지 않게 한다.
+export function isSearchEligiblePost(post: { type: string; title: string; plainContent?: string | null }): boolean {
+  const content = post.type === "FREE" ? (post.plainContent ?? "") : null;
+  return !isLowQualityPost(post.title, content);
+}

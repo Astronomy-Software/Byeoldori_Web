@@ -2,12 +2,12 @@ import type { MetadataRoute } from "next";
 import type { ObservationSite } from "../../types/api.ts";
 import { siteUrl } from "../seo.ts";
 import { withKstOffset } from "../kst.ts";
-import { isLowQualityPost } from "../community/post-quality.ts";
+import { isSearchEligiblePost } from "../community/post-quality.ts";
 
 export interface SitemapPostRef {
   id: number;
   updatedAt?: string;
-  // 목록 응답의 제목·요약. 있으면 내용 없는 글(isLowQualityPost)을 사이트맵에서 뺀다.
+  // 목록 응답의 제목·요약. 제목이 있으면 상세 noindex 와 같은 판정(isSearchEligiblePost)으로 거른다.
   title?: string;
   summary?: string;
 }
@@ -43,9 +43,8 @@ function modified(updatedAt: string | undefined): Date | undefined {
   return Number.isNaN(d.getTime()) ? undefined : d;
 }
 
-// 요약이 비어 있으면 본문을 모르는 것으로 보고 제목만 본다.
-function lowQuality(p: SitemapPostRef): boolean {
-  return p.title !== undefined && isLowQualityPost(p.title, p.summary ? p.summary : null);
+function ineligible(type: keyof SitemapPosts, p: SitemapPostRef): boolean {
+  return p.title !== undefined && !isSearchEligiblePost({ type, title: p.title, plainContent: p.summary });
 }
 
 // 고정 페이지·관측지는 실제 수정 시각을 알 수 없어 lastmod 를 싣지 않는다.
@@ -70,7 +69,7 @@ export function buildSitemapEntries(
   }
   for (const type of Object.keys(POST_SEGMENT) as (keyof SitemapPosts)[]) {
     for (const p of posts[type]) {
-      if (lowQuality(p)) continue;
+      if (ineligible(type, p)) continue;
       const lastModified = modified(p.updatedAt);
       add(`/community/${POST_SEGMENT[type]}/${p.id}`, {
         ...(lastModified && { lastModified }),

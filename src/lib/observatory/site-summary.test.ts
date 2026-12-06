@@ -32,20 +32,17 @@ test("formatDistance·formatCoords", () => {
 });
 
 test("siteFacts: 리뷰가 없으면 리뷰 문장을 빼고, 있으면 평점과 함께 싣는다", () => {
-  const nearby = nearestSites(here, all);
-  const none = siteFacts(here, nearby).join(" ");
+  const none = siteFacts(here).join(" ");
   assert.ok(none.startsWith("우암산 전망대 관측지는 북위 36.650°, 동경 127.505°에 있습니다."));
   assert.ok(!none.includes("리뷰"));
-  assert.ok(none.includes("가까운 관측지는 매봉산(4.0km), 장구봉 공원("), none);
-  const rated = siteFacts({ ...here, reviewCount: 3, averageScore: 4.25 }, []).join(" ");
+  const rated = siteFacts({ ...here, reviewCount: 3, averageScore: 4.25 }).join(" ");
   assert.ok(rated.includes("관측 리뷰 3개, 평균 평점 4.3점입니다."), rated);
-  assert.ok(!rated.includes("가까운 관측지"));
 });
 
-test("siteDescription: 160자 이내, 관측지마다 다르다", () => {
-  const a = siteDescription(here, nearestSites(here, all));
+test("siteDescription: 160자 이내, 관측지마다 다르다(좌표)", () => {
+  const a = siteDescription(here);
   const other = { ...here, id: 9, name: "영월 별마로 천문대", latitude: 37.198, longitude: 128.487 };
-  const b = siteDescription(other, nearestSites(other, all));
+  const b = siteDescription(other);
   assert.ok(a.length <= 160 && b.length <= 160);
   assert.notEqual(a.replace("우암산 전망대", ""), b.replace("영월 별마로 천문대", ""));
 });

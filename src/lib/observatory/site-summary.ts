@@ -1,5 +1,5 @@
 // 관측지 상세(/observatory/[id])의 서버 렌더 설명문과 '가까운 관측지' 목록을 만든다.
-// 공개 API 가 주는 사실(이름·좌표·리뷰 수·평점)과 다른 관측지까지의 거리만 쓴다.
+// 설명문은 상세 응답의 사실(이름·좌표·리뷰 수·평점)만 쓴다(전체 목록을 기다리지 않게). 가까운 관측지는 목록으로 따로 만든다.
 import type { ObservationSite, ObservationSiteDetail } from "../../types/api.ts";
 import { truncateDescription } from "../community/plain-text.ts";
 
@@ -44,7 +44,7 @@ export function formatCoords(lat: number, lon: number): string {
 }
 
 // 사실 문장 목록. 페이지 본문과 meta description 이 같은 내용을 쓴다.
-export function siteFacts(site: ObservationSiteDetail, nearby: NearbySite[]): string[] {
+export function siteFacts(site: ObservationSiteDetail): string[] {
   const facts = [
     `${site.name} 관측지는 ${formatCoords(site.latitude, site.longitude)}에 있습니다.`,
   ];
@@ -52,14 +52,10 @@ export function siteFacts(site: ObservationSiteDetail, nearby: NearbySite[]): st
     const score = site.averageScore > 0 ? `, 평균 평점 ${site.averageScore.toFixed(1)}점` : "";
     facts.push(`관측 리뷰 ${site.reviewCount}개${score}입니다.`);
   }
-  if (nearby.length > 0) {
-    const list = nearby.slice(0, 2).map((n) => `${n.name}(${formatDistance(n.distanceKm)})`).join(", ");
-    facts.push(`가까운 관측지는 ${list}입니다.`);
-  }
   facts.push("실시간 날씨와 시간별 예보로 별 관측 적합도를 확인하세요.");
   return facts;
 }
 
-export function siteDescription(site: ObservationSiteDetail, nearby: NearbySite[], max = 160): string {
-  return truncateDescription(siteFacts(site, nearby).join(" "), max);
+export function siteDescription(site: ObservationSiteDetail, max = 160): string {
+  return truncateDescription(siteFacts(site).join(" "), max);
 }

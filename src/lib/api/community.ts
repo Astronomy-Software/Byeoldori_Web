@@ -121,11 +121,12 @@ export async function createEducationPost(
   });
 }
 
-// 게시글 상세
+// 게시글 상세. init 으로 캐시 방식 등을 넘길 수 있다(로그인 토큰으로 받는 임시저장 글은 no-store).
 export async function getPostDetail(
   postId: number,
+  init?: RequestInit,
 ): Promise<PostDetailResponse> {
-  return apiFetch<PostDetailResponse>(`community/posts/${postId}`);
+  return apiFetch<PostDetailResponse>(`community/posts/${postId}`, init);
 }
 
 // 게시글 수정

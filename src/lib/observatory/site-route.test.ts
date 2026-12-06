@@ -11,8 +11,8 @@ test("decideSiteRoute: 확정된 404 와 잘못된 id 만 notFound", () => {
   assert.deepEqual(decideSiteRoute("abc", null), { kind: "not-found" });
 });
 
-test("decideSiteRoute: 일시 오류는 초기 데이터 없이 렌더, 성공은 사이트 전달", () => {
-  assert.deepEqual(decideSiteRoute("1", { kind: "error" }), { kind: "render", site: null });
-  assert.deepEqual(decideSiteRoute("1", null), { kind: "render", site: null });
+test("decideSiteRoute: 일시 오류는 unavailable(5xx), 성공은 사이트 전달", () => {
+  assert.deepEqual(decideSiteRoute("1", { kind: "error" }), { kind: "unavailable" });
+  assert.deepEqual(decideSiteRoute("1", null), { kind: "unavailable" });
   assert.deepEqual(decideSiteRoute("1", { kind: "found", site }), { kind: "render", site });
 });

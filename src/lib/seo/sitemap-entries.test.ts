@@ -70,21 +70,24 @@ test("잘못된 updatedAt 은 lastModified 를 생략", () => {
   assert.ok(!("lastModified" in e));
 });
 
-test("자모만 친 제목이나 아주 짧은 요약의 글은 빠지고, 요약이 비면 제목만 본다", () => {
+test("상세 noindex 와 같은 판정: 제목은 모든 유형, 본문 요약은 자유게시판만 본다", () => {
   const urls = buildSitemapEntries([], {
     REVIEW: [
-      { id: 25, title: "ㅁㄹㅇㄴ", summary: "" },
-      { id: 26, title: "은하수 관측 후기", summary: "ㅂㅈㄷㄱ" },
-      { id: 27, title: "은하수 관측 후기", summary: "" },
-      { id: 28, title: "은하수 관측 후기", summary: "맑은 밤하늘에서 은하수를 봤어요." },
+      { id: 25, title: "ㅁㄹㅇㄴ" },
+      { id: 26, title: "은하수 관측 후기" },
     ],
-    FREE: [],
+    FREE: [
+      { id: 30, title: "은하수 관측 후기", summary: "ㅂㅈㄷㄱ" },
+      { id: 31, title: "은하수 관측 후기", summary: "" },
+      { id: 32, title: "은하수 관측 후기", summary: "맑은 밤하늘에서 은하수를 봤어요." },
+    ],
     EDUCATION: [{ id: 24, title: "ㅁㄴㅇㄹㅈㅂㄷㄱ" }, { id: 9 }],
   }).map((e) => e.url);
   assert.ok(!urls.includes(`${siteUrl}/community/review/25`));
-  assert.ok(!urls.includes(`${siteUrl}/community/review/26`));
-  assert.ok(urls.includes(`${siteUrl}/community/review/27`));
-  assert.ok(urls.includes(`${siteUrl}/community/review/28`));
+  assert.ok(urls.includes(`${siteUrl}/community/review/26`));
+  assert.ok(!urls.includes(`${siteUrl}/community/free/30`));
+  assert.ok(!urls.includes(`${siteUrl}/community/free/31`));
+  assert.ok(urls.includes(`${siteUrl}/community/free/32`));
   assert.ok(!urls.includes(`${siteUrl}/community/program/24`));
   assert.ok(urls.includes(`${siteUrl}/community/program/9`));
 });

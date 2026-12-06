@@ -3,7 +3,7 @@ import Link from "next/link";
 import type { Metadata } from "next";
 import { listPublicPosts, type BoardKind } from "@/lib/api/public-server";
 import { parseCommunityQuery, tabToBoardKind } from "@/lib/community/board-query";
-import { isLowQualityPost } from "@/lib/community/post-quality";
+import { isSearchEligiblePost } from "@/lib/community/post-quality";
 import { pageMetadata } from "@/lib/seo";
 import { PageLoading } from "@/components/page-loading";
 import type { PostSummary } from "@/types/api";
@@ -38,7 +38,7 @@ async function firstPage(kind: BoardKind, page = 0) {
 
 function BoardLinks({ boards }: { boards: { label: string; segment: string; posts: PostSummary[] }[] }) {
   const shown = boards
-    .map((b) => ({ ...b, posts: b.posts.filter((p) => !isLowQualityPost(p.title, p.contentSummary || null)) }))
+    .map((b) => ({ ...b, posts: b.posts.filter((p) => isSearchEligiblePost({ type: p.type, title: p.title, plainContent: p.contentSummary })) }))
     .filter((b) => b.posts.length > 0);
   if (shown.length === 0) return null;
   return (
