@@ -5,7 +5,7 @@ import {
   getPublicSite,
   getPublicSiteResult,
   getPublicSites,
-  getPublicPost,
+  listPublicPosts,
   listPublicPostIds,
   publicFetchSettings,
 } from "./public-server.ts";
@@ -105,12 +105,12 @@ test("getPublicSites: 실패하면 빈 배열", async () => {
   assert.deepEqual(await getPublicSites(), []);
 });
 
-test("getPublicPost: 200/404", async () => {
-  const calls = mockFetch(() => json({ success: true, message: "", data: { id: 9, title: "t" } }));
-  assert.deepEqual(await getPublicPost(9), { id: 9, title: "t" });
-  assert.equal(calls[0].url, "https://api.byeoldori.com/community/posts/9");
-  mockFetch(() => json({}, 404));
-  assert.equal(await getPublicPost(9), null);
+test("listPublicPosts: 최신순 한 쪽을 받고 실패하면 null", async () => {
+  const calls = mockFetch(() => json({ success: true, data: { content: [{ id: 1 }], totalPages: 3 } }));
+  assert.deepEqual(await listPublicPosts("REVIEW", 2), { posts: [{ id: 1 }], totalPages: 3 });
+  assert.equal(calls[0].url, "https://api.byeoldori.com/community/REVIEW/posts?page=2&size=20&sortBy=LATEST");
+  mockFetch(() => json({}, 500));
+  assert.equal(await listPublicPosts("FREE", 0), null);
 });
 
 test("listPublicPostIds: maxPages까지, updatedAt 없으면 createdAt", async () => {

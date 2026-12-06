@@ -49,3 +49,10 @@ test("routeTypeToTab: 라우트 세그먼트를 탭으로(교육 글 수정 제�
   assert.equal(COMMUNITY_TAB_LABELS[routeTypeToTab("program")], "교육 프로그램");
   assert.equal(communityHref(routeTypeToTab("program")), "/community?tab=program");
 });
+
+test("tabToBoardKind: 탭을 서버 게시판 유형으로", async () => {
+  const { tabToBoardKind } = await import("./board-query.ts");
+  assert.equal(tabToBoardKind("review"), "REVIEW");
+  assert.equal(tabToBoardKind("program"), "EDUCATION");
+  assert.equal(tabToBoardKind("free"), "FREE");
+});

@@ -137,12 +137,6 @@ export async function getPublicSites(): Promise<ObservationSite[]> {
   return items ?? [];
 }
 
-export async function getPublicPost(
-  id: number,
-): Promise<PostDetailResponse | null> {
-  return (await fetchPublic(`community/posts/${id}`)) as PostDetailResponse | null;
-}
-
 function looksLikePost(v: unknown): v is PostDetailResponse {
   if (!v || typeof v !== "object" || Array.isArray(v)) return false;
   const o = v as Record<string, unknown>;
@@ -165,6 +159,21 @@ export async function getPublicPostResult(id: number): Promise<PublicPostResult>
     return { kind: "found", post: r.data };
   }
   return r;
+}
+
+export type BoardKind = "FREE" | "REVIEW" | "EDUCATION";
+
+// 목록 한 쪽(최신순, 검색어 없음)을 서버 렌더 초기 데이터로 쓴다. 실패하면 null(클라이언트가 받는다).
+export async function listPublicPosts(
+  kind: BoardKind,
+  page: number,
+  size = 20,
+): Promise<{ posts: PostSummary[]; totalPages: number } | null> {
+  const body = asPage<PostSummary>(
+    await fetchPublic(`community/${kind}/posts?page=${page}&size=${size}&sortBy=LATEST`),
+  );
+  if (!body) return null;
+  return { posts: body.content, totalPages: body.totalPages ?? 0 };
 }
 
 export async function listPublicPostIds(

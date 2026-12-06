@@ -22,16 +22,23 @@ import { Badge } from "@/components/ui/badge";
 import { useAuthStore } from "@/stores/auth-store";
 import { requireSignIn } from "@/lib/auth/require-sign-in";
 
-export default function CommunityListClient() {
+export interface InitialBoard {
+  kind: BoardKind;
+  page: number;
+  posts: PostSummary[];
+  totalPages: number;
+}
+
+export default function CommunityListClient({ initialBoard }: { initialBoard?: InitialBoard }) {
   return (
     <Suspense>
-      <CommunityInner />
+      <CommunityInner initialBoard={initialBoard} />
     </Suspense>
   );
 }
 
 // 탭·페이지·검색어는 URL 쿼리가 원본이다(뒤로 가기·홈 '더보기' 링크에서 복원).
-function CommunityInner() {
+function CommunityInner({ initialBoard }: { initialBoard?: InitialBoard }) {
   const searchParams = useSearchParams();
   const router = useRouter();
   const pathname = usePathname();
@@ -45,6 +52,7 @@ function CommunityInner() {
   const boardProps: BoardRouteProps = {
     page: query.page,
     keyword: query.keyword,
+    initialBoard,
     onPageChange: (page) => navigate({ ...query, page }),
     // 검색하면 항상 첫 페이지부터 — 이전 페이지 번호가 남으면 결과가 비어 보인다.
     onSearch: (keyword) => navigate({ ...query, page: 0, keyword }),
@@ -114,6 +122,7 @@ interface BoardRouteProps {
   keyword: string;
   onPageChange: (p: number) => void;
   onSearch: (k: string) => void;
+  initialBoard?: InitialBoard;
 }
 
 type BoardKind = "FREE" | "REVIEW" | "EDUCATION";
@@ -137,9 +146,14 @@ interface BoardResult {
 }
 
 // 로딩·실패를 '게시글이 없습니다'와 구분한다. 응답이 현재 요청 키와 다르면 로딩 중.
-function useBoardPosts(kind: BoardKind, page: number, keyword: string) {
+function useBoardPosts(kind: BoardKind, page: number, keyword: string, initial?: InitialBoard) {
   const [reloadCount, setReloadCount] = useState(0);
-  const [result, setResult] = useState<BoardResult | null>(null);
+  // 서버가 받아 둔 첫 화면(같은 게시판·쪽·검색어 없음)이면 로딩 없이 바로 보여 준다.
+  const [result, setResult] = useState<BoardResult | null>(() =>
+    initial && initial.kind === kind && initial.page === page && keyword === ""
+      ? { key: `${kind}|${page}|${keyword}|0`, posts: initial.posts, totalPages: initial.totalPages, error: false }
+      : null,
+  );
   const requestKey = `${kind}|${page}|${keyword}|${reloadCount}`;
 
   useEffect(() => {
@@ -171,7 +185,7 @@ function useBoardPosts(kind: BoardKind, page: number, keyword: string) {
 }
 
 function FreeBoard(props: BoardRouteProps) {
-  const state = useBoardPosts("FREE", props.page, props.keyword);
+  const state = useBoardPosts("FREE", props.page, props.keyword, props.initialBoard);
   return (
     <BoardLayout
       {...props}
@@ -184,7 +198,7 @@ function FreeBoard(props: BoardRouteProps) {
 }
 
 function ReviewBoard(props: BoardRouteProps) {
-  const state = useBoardPosts("REVIEW", props.page, props.keyword);
+  const state = useBoardPosts("REVIEW", props.page, props.keyword, props.initialBoard);
   return (
     <GridBoardLayout
       {...props}
@@ -198,7 +212,7 @@ function ReviewBoard(props: BoardRouteProps) {
 }
 
 function ProgramBoard(props: BoardRouteProps) {
-  const state = useBoardPosts("EDUCATION", props.page, props.keyword);
+  const state = useBoardPosts("EDUCATION", props.page, props.keyword, props.initialBoard);
   return (
     <GridBoardLayout
       {...props}

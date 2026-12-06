@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import dynamic from "next/dynamic";
 import { useParams, useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
@@ -63,6 +63,23 @@ import {
 } from "@/lib/community/comments";
 import { communityHref, routeTypeToTab } from "@/lib/community/board-query";
 import { goBack } from "@/lib/navigation/in-app-history";
+import { contentParagraphs } from "@/lib/community/plain-text";
+
+// 본문: 서버 렌더·하이드레이션 단계에는 평문 문단을 보여 주고(검색 엔진이 읽는 HTML),
+// 마운트 후 Lexical 뷰어로 바꾼다.
+const subscribeNever = () => () => {};
+
+function PostBody({ content }: { content: string }) {
+  const mounted = useSyncExternalStore(subscribeNever, () => true, () => false);
+  if (mounted) return <LexicalViewer content={content} fallbackText={content} />;
+  return (
+    <div className="space-y-3 text-base leading-relaxed text-text-secondary">
+      {contentParagraphs(content).map((para, i) => (
+        <p key={i} className="whitespace-pre-wrap">{para}</p>
+      ))}
+    </div>
+  );
+}
 
 // 댓글은 서버에서 평면 목록(대댓글 포함)으로 페이지 단위로 온다.
 const COMMENT_PAGE_SIZE = 50;
@@ -409,7 +426,7 @@ export default function PostDetailClient({ initialPost }: { initialPost?: PostDe
         )}
 
         {/* 본문 — Lexical JSON이면 리치 렌더, 평문(구버전)이면 폴백 렌더 */}
-        <LexicalViewer content={post.content} fallbackText={post.content} />
+        <PostBody content={post.content} />
 
 
         {post.images && post.images.length > 0 && (

@@ -59,3 +59,8 @@ export function routeTypeToTab(routeType: string): CommunityTab {
   if (t === "education") return "program";
   return isCommunityTab(t) ? t : "free";
 }
+
+// 목록 탭 → 서버 게시판 유형.
+export function tabToBoardKind(tab: CommunityTab): "FREE" | "REVIEW" | "EDUCATION" {
+  return tab === "program" ? "EDUCATION" : tab === "review" ? "REVIEW" : "FREE";
+}
