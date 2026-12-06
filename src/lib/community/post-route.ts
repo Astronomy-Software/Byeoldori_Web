@@ -29,6 +29,11 @@ export function decidePostRoute(
   return { kind: "render", post: result.post, indexable: true };
 }
 
+// HTTP 404 로 응답할지. 서버가 404 를 확정한 글(작성자의 임시저장일 수 있음)도 404 로 내고, 임시저장은 not-found 화면이 로그인 토큰으로 다시 받는다.
+export function isMissingPost(d: PostRouteDecision): boolean {
+  return d.kind === "not-found" || (!d.post && !d.indexable);
+}
+
 // 교육 글은 /community/education/{id} 와 /community/program/{id} 양쪽에서 열리므로 대표 주소는 program 으로 통일한다.
 export function canonicalPostPath(rawType: string, rawId: string): `/${string}` {
   return `/community/${rawType === "education" ? "program" : rawType}/${rawId}`;
