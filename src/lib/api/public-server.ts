@@ -40,13 +40,16 @@ type FetchResult =
   | { kind: "error" };
 
 // 404(확정된 '없음')와 그 밖의 실패(5xx·타임아웃·네트워크 오류)를 구분한다.
-async function fetchPublicResult(path: string): Promise<FetchResult> {
+async function fetchPublicResult(
+  path: string,
+  revalidateSeconds = REVALIDATE_SECONDS,
+): Promise<FetchResult> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), publicFetchSettings.timeoutMs);
   try {
     const res = await fetch(`${publicApiOrigin()}/${path}`, {
       signal: controller.signal,
-      next: { revalidate: REVALIDATE_SECONDS },
+      next: { revalidate: revalidateSeconds },
     } as RequestInit);
     if (res.status === 404) return { kind: "not-found" };
     if (!res.ok) return { kind: "error" };
@@ -59,8 +62,11 @@ async function fetchPublicResult(path: string): Promise<FetchResult> {
   }
 }
 
-async function fetchPublic(path: string): Promise<unknown | null> {
-  const r = await fetchPublicResult(path);
+async function fetchPublic(
+  path: string,
+  revalidateSeconds = REVALIDATE_SECONDS,
+): Promise<unknown | null> {
+  const r = await fetchPublicResult(path, revalidateSeconds);
   return r.kind === "ok" ? r.data : null;
 }
 
@@ -81,10 +87,11 @@ async function collectPublicPages<T>(
   pathFor: (page: number) => string,
   maxPages: number,
   warnAtCap = false,
+  revalidateSeconds = REVALIDATE_SECONDS,
 ): Promise<T[] | null> {
   const items: T[] = [];
   for (let page = 0; page < maxPages; page++) {
-    const body = asPage<T>(await fetchPublic(pathFor(page)));
+    const body = asPage<T>(await fetchPublic(pathFor(page), revalidateSeconds));
     if (!body) return null;
     items.push(...body.content);
     if (body.content.length === 0 || page >= (body.totalPages ?? 0) - 1) {
@@ -128,11 +135,14 @@ export async function getPublicSiteResult(id: number): Promise<PublicSiteResult>
   return r;
 }
 
-export async function getPublicSites(): Promise<ObservationSite[]> {
+export async function getPublicSites(
+  revalidateSeconds = REVALIDATE_SECONDS,
+): Promise<ObservationSite[]> {
   const items = await collectPublicPages<ObservationSite>(
     (page) => `observationsites?page=${page}&size=${SITES_PAGE_SIZE}`,
     SAFETY_MAX_PAGES,
     true,
+    revalidateSeconds,
   );
   return items ?? [];
 }
@@ -179,10 +189,13 @@ export async function listPublicPosts(
 export async function listPublicPostIds(
   type: "REVIEW" | "FREE" | "EDUCATION",
   maxPages: number,
+  revalidateSeconds = REVALIDATE_SECONDS,
 ): Promise<{ id: number; updatedAt?: string }[]> {
   const items = await collectPublicPages<PostSummary & { updatedAt?: string }>(
     (page) => `community/${type}/posts?page=${page}&size=${POSTS_PAGE_SIZE}`,
     maxPages,
+    false,
+    revalidateSeconds,
   );
   return (items ?? []).map((p) => ({
     id: p.id,

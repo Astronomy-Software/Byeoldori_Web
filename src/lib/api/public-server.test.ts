@@ -244,3 +244,16 @@ test("getPublicPostResult: found / 404 not-found / 오류·글 모양이 아닌 
     assert.deepEqual(await getPublicPostResult(3), { kind: "error" });
   }
 });
+
+test("fetch 재검증 주기: 기본 600초, 요청하면 3600초", async () => {
+  const rev = (init?: RequestInit) => (init as { next?: { revalidate?: number } }).next?.revalidate;
+  const empty = () => json({ content: [], totalPages: 0 });
+  let calls = mockFetch(empty);
+  await getPublicSites();
+  await listPublicPostIds("FREE", 2);
+  assert.deepEqual(calls.map((c) => rev(c.init)), [600, 600]);
+  calls = mockFetch(empty);
+  await getPublicSites(3600);
+  await listPublicPostIds("FREE", 2, 3600);
+  assert.deepEqual(calls.map((c) => rev(c.init)), [3600, 3600]);
+});
