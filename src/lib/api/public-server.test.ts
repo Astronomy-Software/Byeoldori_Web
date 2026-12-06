@@ -178,3 +178,13 @@ test("listPublicPostIds: totalPages가 커도 호출자의 maxPages에서 멈춘
   assert.equal(out.length, 3);
   assert.equal(calls.length, 3);
 });
+
+test("listPublicPostIds: 호출자 상한이 1000쪽을 넘어도 잘리지 않는다", async () => {
+  const calls = mockFetch((url) => {
+    const page = Number(new URL(url).searchParams.get("page"));
+    return json({ content: [{ id: page, createdAt: "c" }], totalPages: 1005 });
+  });
+  const out = await listPublicPostIds("FREE", 1005);
+  assert.equal(out.length, 1005);
+  assert.equal(calls.length, 1005);
+});

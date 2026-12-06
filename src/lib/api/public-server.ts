@@ -68,17 +68,19 @@ function asPage<T>(v: unknown): PageBody<T> | null {
 async function collectPublicPages<T>(
   pathFor: (page: number) => string,
   maxPages: number,
+  warnAtCap = false,
 ): Promise<T[] | null> {
   const items: T[] = [];
-  const limit = Math.min(maxPages, SAFETY_MAX_PAGES);
-  for (let page = 0; page < limit; page++) {
+  for (let page = 0; page < maxPages; page++) {
     const body = asPage<T>(await fetchPublic(pathFor(page)));
     if (!body) return null;
     items.push(...body.content);
-    if (body.content.length === 0 || page >= (body.totalPages ?? 0) - 1) break;
-    if (page === limit - 1 && maxPages >= SAFETY_MAX_PAGES) {
-      console.warn(`공개 API 페이지 수집이 안전 상한(${SAFETY_MAX_PAGES}쪽)에서 끊김: ${pathFor(page)}`);
+    if (body.content.length === 0 || page >= (body.totalPages ?? 0) - 1) {
+      return items;
     }
+  }
+  if (warnAtCap) {
+    console.warn(`공개 API 페이지 수집이 안전 상한(${maxPages}쪽)에서 끊김`);
   }
   return items;
 }
@@ -93,6 +95,7 @@ export async function getPublicSites(): Promise<ObservationSite[]> {
   const items = await collectPublicPages<ObservationSite>(
     (page) => `observationsites?page=${page}&size=${SITES_PAGE_SIZE}`,
     SAFETY_MAX_PAGES,
+    true,
   );
   return items ?? [];
 }
