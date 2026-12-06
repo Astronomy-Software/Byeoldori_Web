@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
+import { TITLE_TEMPLATE } from "@/lib/seo";
 
-// community/page.tsx는 클라이언트 컴포넌트라 metadata를 둘 수 없어 레이아웃에서 탭 제목을 지정한다.
-export const metadata: Metadata = { title: "커뮤니티" };
+// 커뮤니티 아래 화면(작성·수정 등 클라이언트 화면 포함)의 기본 탭 제목. 템플릿을 다시 지정해야 글 상세 제목에도 " | 별도리" 가 붙는다.
+export const metadata: Metadata = { title: { default: "커뮤니티", template: TITLE_TEMPLATE } };
 
 export default function CommunityLayout({
   children,
