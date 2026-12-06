@@ -8,11 +8,13 @@ import type {
 } from "@/types/api";
 
 const DEFAULT_ORIGIN = "https://api.byeoldori.com";
-const TIMEOUT_MS = 8000;
+// 테스트에서만 줄여 쓴다. 운영 기본값은 8초.
+export const publicFetchSettings = { timeoutMs: 8000 };
 const REVALIDATE_SECONDS = 600;
 const SITES_PAGE_SIZE = 100;
 const POSTS_PAGE_SIZE = 100;
-const SITES_MAX_PAGES = 50;
+// 서버가 비정상 totalPages를 줄 때만 걸리는 방어선. 현실적인 데이터보다 훨씬 크게 잡는다.
+const SAFETY_MAX_PAGES = 1000;
 
 export function publicApiOrigin(): string {
   const raw = process.env.API_ORIGIN?.trim().replace(/\/+$/, "");
@@ -34,7 +36,7 @@ function unwrap(body: unknown): unknown {
 
 async function fetchPublic(path: string): Promise<unknown | null> {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+  const timer = setTimeout(() => controller.abort(), publicFetchSettings.timeoutMs);
   try {
     const res = await fetch(`${publicApiOrigin()}/${path}`, {
       signal: controller.signal,
@@ -68,11 +70,15 @@ async function collectPublicPages<T>(
   maxPages: number,
 ): Promise<T[] | null> {
   const items: T[] = [];
-  for (let page = 0; page < maxPages; page++) {
+  const limit = Math.min(maxPages, SAFETY_MAX_PAGES);
+  for (let page = 0; page < limit; page++) {
     const body = asPage<T>(await fetchPublic(pathFor(page)));
     if (!body) return null;
     items.push(...body.content);
     if (body.content.length === 0 || page >= (body.totalPages ?? 0) - 1) break;
+    if (page === limit - 1 && maxPages >= SAFETY_MAX_PAGES) {
+      console.warn(`공개 API 페이지 수집이 안전 상한(${SAFETY_MAX_PAGES}쪽)에서 끊김: ${pathFor(page)}`);
+    }
   }
   return items;
 }
@@ -86,7 +92,7 @@ export async function getPublicSite(
 export async function getPublicSites(): Promise<ObservationSite[]> {
   const items = await collectPublicPages<ObservationSite>(
     (page) => `observationsites?page=${page}&size=${SITES_PAGE_SIZE}`,
-    SITES_MAX_PAGES,
+    SAFETY_MAX_PAGES,
   );
   return items ?? [];
 }

@@ -6,6 +6,7 @@ import {
   getPublicSites,
   getPublicPost,
   listPublicPostIds,
+  publicFetchSettings,
 } from "./public-server.ts";
 
 const realFetch = globalThis.fetch;
@@ -66,16 +67,25 @@ test("getPublicSite: 404/500/네트워크 오류는 null", async () => {
   assert.equal(await getPublicSite(1), null);
 });
 
-test("타임아웃(8초)이면 abort되어 null", async () => {
+test("타임아웃 기본값은 8초", () => {
+  assert.equal(publicFetchSettings.timeoutMs, 8000);
+});
+
+test("타임아웃이면 abort되어 null (단건)과 [] (목록)", async () => {
+  publicFetchSettings.timeoutMs = 30;
+  try {
   mockFetch(
     (_u, init) =>
       new Promise<Response>((_res, rej) => {
         init?.signal?.addEventListener("abort", () => rej(new Error("aborted")));
       }),
   );
-  const t = Date.now();
   assert.equal(await getPublicSite(1), null);
-  assert.ok(Date.now() - t >= 7500);
+  assert.deepEqual(await getPublicSites(), []);
+  assert.deepEqual(await listPublicPostIds("FREE", 3), []);
+  } finally {
+    publicFetchSettings.timeoutMs = 8000;
+  }
 });
 
 test("getPublicSites: 마지막 페이지까지 모으고 두 응답 형식을 푼다", async () => {
@@ -137,4 +147,34 @@ test("listPublicPostIds: 실패 시 빈 배열, 끝 페이지에서 멈춤", asy
   const calls = mockFetch(() => json({ content: [{ id: 1, createdAt: "c" }], totalPages: 1 }));
   assert.equal((await listPublicPostIds("FREE", 5)).length, 1);
   assert.equal(calls.length, 1);
+});
+
+test("getPublicSites: 50쪽을 넘어도 totalPages까지 모두 모은다", async () => {
+  const calls = mockFetch((url) => {
+    const page = Number(new URL(url).searchParams.get("page"));
+    return json({ content: [{ id: page }], page, size: 1, totalElements: 120, totalPages: 120 });
+  });
+  const sites = await getPublicSites();
+  assert.equal(sites.length, 120);
+  assert.equal(sites[119].id, 119);
+  assert.equal(calls.length, 120);
+});
+
+test("getPublicSites: 두 번째 쪽이 실패하면 부분 결과 없이 []", async () => {
+  mockFetch((url) => {
+    const page = Number(new URL(url).searchParams.get("page"));
+    if (page === 1) return json({}, 500);
+    return json({ content: [{ id: 1 }], totalPages: 3 });
+  });
+  assert.deepEqual(await getPublicSites(), []);
+});
+
+test("listPublicPostIds: totalPages가 커도 호출자의 maxPages에서 멈춘다", async () => {
+  const calls = mockFetch((url) => {
+    const page = Number(new URL(url).searchParams.get("page"));
+    return json({ content: [{ id: page, createdAt: "c" }], totalPages: 100 });
+  });
+  const out = await listPublicPostIds("EDUCATION", 3);
+  assert.equal(out.length, 3);
+  assert.equal(calls.length, 3);
 });
