@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { Mic, MicOff, SendHorizontal, Volume2, VolumeX, X } from "lucide-react";
 import { executeStep } from "@/lib/education-engine";
@@ -18,30 +18,46 @@ import {
   isDailyLimitError,
   remainingAfterAnswer,
   runStepsInOrder,
+  shouldRecheckStatus,
   speechRecognitionCtor,
+  statusFailureKind,
+  untilAborted,
+  type StarmapAiChatResponse,
 } from "@/lib/starmap-ai";
 import type { EduStep } from "@/types/education";
 
 // 별지도 AI 도우미 — 질문을 보내면 한국어 답변을 보여 주고, 답변에 딸린 별지도 스텝을
 // 교육 실행기(executeStep)로 순서대로 실행한다. 답변은 항상 일반 텍스트로만 그린다.
 
-export type AiAvailability = "unknown" | "signed-out" | "loading" | "enabled" | "disabled";
+export type AiAvailability =
+  | "unknown" // 로그인 상태 확인 전
+  | "signed-out"
+  | "loading" // 로그인했고 상태를 처음 불러오는 중
+  | "error" // 상태를 못 불러옴(다시 시도 가능)
+  | "enabled"
+  | "disabled"; // 서버가 꺼 둠
 
 const STARMAP_PATH = "/starmap";
 const READ_ALOUD_KEY = "byeoldori_starmap_ai_read_aloud";
 const SUGGESTIONS = ["오리온자리 설명해줘", "북두칠성은 어디에 있어?", "카시오페이아자리 보여줘"];
 
+type StatusState =
+  | { kind: "loading" }
+  | { kind: "error" }
+  | { kind: "ready"; enabled: boolean; remainingToday: number | null };
+
 /**
- * 로그인 상태에 따라 AI 도우미를 보여 줄지 정한다. 로그인했으면 상태 API를 한 번 부른다.
- * 꺼져 있거나(enabled=false) 상태를 못 읽으면 "disabled" — 화면에서 도우미를 숨긴다.
+ * 로그인 상태에 따라 AI 도우미를 보여 줄지 정한다. 로그인하면 상태 API를 부르고,
+ * 패널을 다시 열거나(열려 있는 동안) 탭으로 돌아오면 다시 확인한다(남은 횟수·켜짐 여부 갱신).
+ * 서버가 명시적으로 끈 경우(enabled=false, 404)만 숨기고, 일시적인 실패는 다시 시도할 수 있게 둔다.
  */
-export function useStarmapAiAvailability() {
+export function useStarmapAiAvailability(panelOpen: boolean) {
   const isSignedIn = useAuthStore((s) => s.isSignedIn);
   const [authChecked, setAuthChecked] = useState(false);
-  const [status, setStatus] = useState<{
-    enabled: boolean | null; // null = 불러오는 중
-    remainingToday: number | null;
-  }>({ enabled: null, remainingToday: null });
+  const [status, setStatus] = useState<StatusState>({ kind: "loading" });
+  const [checking, setChecking] = useState(false);
+  const statusAbortRef = useRef<AbortController | null>(null);
+  const lastCheckedRef = useRef(0);
 
   // 공개 페이지라 AuthGuard 가 없다. 저장된 토큰으로 로그인 상태를 직접 올린다.
   // 확인을 마치기 전에는 아무것도 띄우지 않는다(로그인 안내가 잠깐 깜빡이지 않게).
@@ -51,40 +67,91 @@ export function useStarmapAiAvailability() {
     setAuthChecked(true);
   }, []);
 
-  useEffect(() => {
-    if (!authChecked || !isSignedIn) return;
-    let cancelled = false;
-    getStarmapAiStatus()
+  const signedIn = authChecked && isSignedIn;
+
+  const checkStatus = useCallback(() => {
+    statusAbortRef.current?.abort();
+    const controller = new AbortController();
+    statusAbortRef.current = controller;
+    lastCheckedRef.current = Date.now();
+    getStarmapAiStatus(controller.signal)
       .then((s) => {
-        if (!cancelled) setStatus(s);
+        if (!controller.signal.aborted) setStatus({ kind: "ready", ...s });
       })
       .catch((e) => {
-        // 도우미를 못 쓰더라도 별지도는 그대로 쓸 수 있어야 한다 — 숨기기만 한다.
+        if (controller.signal.aborted) return;
         console.warn("[StarMap AI] 상태 조회 실패:", e);
-        if (!cancelled) setStatus({ enabled: false, remainingToday: null });
+        const kind = statusFailureKind(e);
+        setStatus((prev) =>
+          kind === "disabled"
+            ? { kind: "ready", enabled: false, remainingToday: null }
+            : // 이미 쓰고 있었다면 한 번의 실패로 대화를 닫지 않는다
+              prev.kind === "ready" && prev.enabled
+              ? prev
+              : { kind: "error" },
+        );
+      })
+      .finally(() => {
+        if (statusAbortRef.current !== controller) return;
+        statusAbortRef.current = null;
+        setChecking(false);
       });
+  }, []);
+
+  // 로그인하면 확인하고, 로그아웃하면 요청을 끊고 처음 상태로 되돌린다.
+  useEffect(() => {
+    if (!signedIn) return;
+    checkStatus();
     return () => {
-      cancelled = true;
-      // 로그아웃 뒤 다시 로그인하면 상태를 새로 불러온다.
-      setStatus({ enabled: null, remainingToday: null });
+      statusAbortRef.current?.abort();
+      statusAbortRef.current = null;
+      setStatus({ kind: "loading" });
+      setChecking(false);
     };
-  }, [authChecked, isSignedIn]);
+  }, [signedIn, checkStatus]);
+
+  // 패널을 다시 열면, 그리고 열려 있는 동안 탭으로 돌아오면 다시 확인한다.
+  useEffect(() => {
+    if (!signedIn || !panelOpen) return;
+    const recheck = () => {
+      if (document.visibilityState === "hidden") return;
+      if (shouldRecheckStatus(lastCheckedRef.current, Date.now())) checkStatus();
+    };
+    recheck();
+    window.addEventListener("focus", recheck);
+    document.addEventListener("visibilitychange", recheck);
+    return () => {
+      window.removeEventListener("focus", recheck);
+      document.removeEventListener("visibilitychange", recheck);
+    };
+  }, [signedIn, panelOpen, checkStatus]);
+
+  const retry = useCallback(() => {
+    setChecking(true);
+    checkStatus();
+  }, [checkStatus]);
 
   const availability: AiAvailability = !authChecked
     ? "unknown"
     : !isSignedIn
       ? "signed-out"
-      : status.enabled === null
-        ? "loading"
-        : status.enabled
+      : status.kind === "ready"
+        ? status.enabled
           ? "enabled"
-          : "disabled";
+          : "disabled"
+        : status.kind;
 
   const setRemainingToday = useCallback((remainingToday: number | null) => {
-    setStatus((s) => ({ ...s, remainingToday }));
+    setStatus((s) => (s.kind === "ready" ? { ...s, remainingToday } : s));
   }, []);
 
-  return { availability, remainingToday: status.remainingToday, setRemainingToday };
+  return {
+    availability,
+    remainingToday: status.kind === "ready" ? status.remainingToday : null,
+    setRemainingToday,
+    retry,
+    checking,
+  };
 }
 
 // Web Speech API 음성 인식(브라우저마다 이름이 달라 필요한 만큼만 타입을 둔다)
@@ -143,25 +210,118 @@ interface StarmapAiChatPanelProps {
   availability: AiAvailability;
   remainingToday: number | null;
   onRemainingChange: (remaining: number | null) => void;
+  onRetryStatus: () => void;
+  checkingStatus: boolean;
   stelReady: boolean;
-  // 교육 프로그램이 진행 중이면 별지도를 움직이지 않는다(프로그램 화면이 깨지지 않게).
-  programActive: boolean;
+  // 교육 프로그램이 별지도를 쓰는 중인지(시작 준비 중 포함). 그동안은 별지도를 움직이지 않는다.
+  isEducationActive: () => boolean;
+  // 교육 프로그램이 시작될 때 페이지가 부를 '즉시 멈춤' 함수를 등록한다(null = 해제).
+  registerCancel: (cancel: (() => void) | null) => void;
   getControl: () => StellariumControl | null;
   onClearOverlays: () => void;
 }
 
-export function StarmapAiChatPanel({
+function PanelHeader({
+  subtitle,
+  onClose,
+  children,
+}: {
+  subtitle: string;
+  onClose: () => void;
+  children?: ReactNode;
+}) {
+  return (
+    <div className="flex items-start justify-between gap-2 border-b border-white/10 p-4">
+      <div className="min-w-0">
+        <h2 className="text-base font-semibold text-white">별지도 AI 도우미</h2>
+        <p className="mt-0.5 text-xs text-white/40">{subtitle}</p>
+      </div>
+      <div className="flex shrink-0 items-center gap-1">
+        {children}
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="AI 도우미 닫기"
+          className="flex h-8 w-8 items-center justify-center rounded-full text-white/50 transition-colors hover:bg-white/10 hover:text-white"
+        >
+          <X className="h-4 w-4" />
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * 패널 틀. 로그인한 대화(AiChat)는 '켜짐' 상태에서만 따로 마운트한다 —
+ * 세션이 끝나면 대화 컴포넌트가 내려가며 요청·별지도 실행·읽기 음성을 모두 정리한다.
+ * 패널을 닫아도 대화가 남도록 숨기기만 한다.
+ */
+export function StarmapAiChatPanel(props: StarmapAiChatPanelProps) {
+  const { open, onClose, availability, onRetryStatus, checkingStatus } = props;
+  const router = useRouter();
+
+  const goLogin = useCallback(() => {
+    rememberReturnPath(STARMAP_PATH);
+    router.push("/login");
+  }, [router]);
+
+  return (
+    <section
+      aria-label="별지도 AI 도우미"
+      className={`fixed z-40 flex-col overflow-hidden bg-gray-950/95 backdrop-blur-sm inset-x-0 bottom-16 h-[50vh] border-t border-white/10 md:inset-x-auto md:right-0 md:top-0 md:bottom-0 md:h-full md:w-80 md:border-l md:border-t-0 ${
+        open ? "flex" : "hidden"
+      }`}
+    >
+      {availability === "enabled" ? (
+        <AiChat {...props} />
+      ) : (
+        <>
+          <PanelHeader subtitle="궁금한 별자리를 물어보세요" onClose={onClose} />
+          <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
+            {availability === "error" ? (
+              <>
+                <p role="alert" className="text-sm text-white/70">
+                  AI 도우미 상태를 불러오지 못했어요.
+                </p>
+                <button
+                  type="button"
+                  onClick={onRetryStatus}
+                  disabled={checkingStatus}
+                  className="rounded-lg border border-white/20 px-4 py-2 text-sm text-white/80 transition-colors hover:bg-white/10 disabled:opacity-40"
+                >
+                  {checkingStatus ? "확인하는 중..." : "다시 시도"}
+                </button>
+              </>
+            ) : (
+              <>
+                <p className="text-sm text-white/70">로그인하면 별지도에 바로 물어볼 수 있어요</p>
+                <button
+                  type="button"
+                  onClick={goLogin}
+                  className="rounded-lg bg-indigo-600 px-4 py-2 text-sm text-white transition-colors hover:bg-indigo-500"
+                >
+                  로그인
+                </button>
+              </>
+            )}
+          </div>
+        </>
+      )}
+    </section>
+  );
+}
+
+function AiChat({
   open,
   onClose,
-  availability,
   remainingToday,
   onRemainingChange,
   stelReady,
-  programActive,
+  isEducationActive,
+  registerCancel,
   getControl,
   onClearOverlays,
 }: StarmapAiChatPanelProps) {
-  const router = useRouter();
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
@@ -171,15 +331,19 @@ export function StarmapAiChatPanel({
   const [voiceError, setVoiceError] = useState<string | null>(null);
 
   const nextIdRef = useRef(1);
-  const runSeqRef = useRef(0); // 스텝 실행 순번 — 바뀌면 진행 중인 실행이 멈춘다
-  const abortRef = useRef<AbortController | null>(null);
+  const requestRef = useRef<AbortController | null>(null); // 진행 중인 질문 요청
+  const runRef = useRef<AbortController | null>(null); // 진행 중인 별지도 스텝 실행
+  const utteranceRef = useRef<SpeechSynthesisUtterance | null>(null); // AI 가 읽고 있는 발화
   const recognitionRef = useRef<RecognitionLike | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
-  const programActiveRef = useRef(programActive);
+  const openRef = useRef(open);
+  const readAloudRef = useRef(false);
   const stelReadyRef = useRef(stelReady);
 
   useEffect(() => {
-    setReadAloud(readStoredFlag(READ_ALOUD_KEY));
+    const stored = readStoredFlag(READ_ALOUD_KEY);
+    readAloudRef.current = stored;
+    setReadAloud(stored);
     setVoiceSupported(speechRecognitionCtor<RecognitionCtor>(window) !== null);
   }, []);
 
@@ -187,25 +351,51 @@ export function StarmapAiChatPanel({
     stelReadyRef.current = stelReady;
   }, [stelReady]);
 
-  // 교육 프로그램이 시작되면 진행 중인 AI 스텝 실행을 멈춘다.
-  useEffect(() => {
-    programActiveRef.current = programActive;
-    if (programActive) runSeqRef.current++;
-  }, [programActive]);
+  /** AI 가 읽던 답변만 멈춘다(교육 나레이션이 읽는 중이면 건드리지 않는다). */
+  const cancelAiSpeech = useCallback(() => {
+    if (!utteranceRef.current) return;
+    utteranceRef.current = null;
+    cancelNarration();
+  }, []);
 
-  // 패널을 닫으면 듣기를 멈춘다.
-  useEffect(() => {
-    if (!open) recognitionRef.current?.abort();
-  }, [open]);
+  /** 진행 중인 스텝 실행을 멈추고, 엔진에 넘긴 카메라 이동도 그 자리에서 세운다. */
+  const cancelRun = useCallback(() => {
+    const run = runRef.current;
+    if (!run) return;
+    runRef.current = null;
+    run.abort();
+    getControl()?.stopCameraMotion();
+  }, [getControl]);
 
-  // 화면을 떠나면 요청·실행·음성 인식을 모두 정리한다(읽기 음성은 페이지가 정리한다).
+  // 교육 프로그램이 시작되면 페이지가 이 함수를 (오버레이를 지우기 전에) 동기로 부른다.
+  useEffect(() => {
+    const takeOver = () => {
+      cancelRun();
+      cancelAiSpeech();
+    };
+    registerCancel(takeOver);
+    return () => registerCancel(null);
+  }, [registerCancel, cancelRun, cancelAiSpeech]);
+
+  // 패널을 닫으면 듣기와 읽기를 멈춘다(별지도 스텝은 계속 — 닫고 하늘을 보는 경우).
+  useEffect(() => {
+    openRef.current = open;
+    if (!open) {
+      recognitionRef.current?.abort();
+      cancelAiSpeech();
+    }
+  }, [open, cancelAiSpeech]);
+
+  // 세션이 끝나 내려가거나 화면을 떠나면 요청·실행·음성을 모두 정리한다.
   useEffect(
     () => () => {
-      runSeqRef.current++;
-      abortRef.current?.abort();
+      requestRef.current?.abort();
+      requestRef.current = null;
+      cancelRun();
+      cancelAiSpeech();
       recognitionRef.current?.abort();
     },
-    [],
+    [cancelRun, cancelAiSpeech],
   );
 
   useEffect(() => {
@@ -223,49 +413,74 @@ export function StarmapAiChatPanel({
     setMessages((prev) => prev.map((m) => (m.id === id ? { ...m, note } : m)));
   }, []);
 
+  const speakAnswer = useCallback(
+    (text: string) => {
+      // 응답을 기다리는 사이 바뀌었을 수 있으니 말하기 직전의 설정·화면 상태를 본다.
+      if (!readAloudRef.current || !openRef.current || isEducationActive()) return;
+      const utterance = speakText(text);
+      if (!utterance) return;
+      utteranceRef.current = utterance;
+      const release = () => {
+        if (utteranceRef.current === utterance) utteranceRef.current = null;
+      };
+      utterance.addEventListener("end", release);
+      utterance.addEventListener("error", release);
+    },
+    [isEducationActive],
+  );
+
   const runSteps = useCallback(
     async (steps: EduStep[], messageId: number) => {
       if (steps.length === 0) return;
-      const control = getControl();
-      if (programActiveRef.current) {
+      if (isEducationActive()) {
         setNote(messageId, "교육 프로그램이 진행 중이라 별지도는 그대로 두었어요.");
         return;
       }
+      const control = getControl();
       if (!control || !stelReadyRef.current) {
         setNote(messageId, "별지도가 준비되지 않아 화면은 움직이지 않았어요.");
         return;
       }
-      const seq = ++runSeqRef.current;
-      const cancelled = () => seq !== runSeqRef.current;
+      cancelRun();
+      const run = new AbortController();
+      runRef.current = run;
+      const { signal } = run;
       let warnings = 0;
-
-      onClearOverlays();
-      await control.waitForCatalog();
-      await runStepsInOrder(
-        steps,
-        (step) =>
-          executeStep(step, control, {
-            // 허용한 스텝에는 글·이미지가 없다. 답변은 채팅창에만 보인다.
-            onText: () => {},
-            onImage: () => {},
-            onClearOverlays: () => {
-              if (!cancelled()) onClearOverlays();
-            },
-            onDrawLine: (from, to, color) =>
-              cancelled() ? true : control.drawLine(from, to, color),
-            onStepWarning: (message) => {
-              warnings++;
-              console.warn("[StarMap AI]", message);
-            },
-          }),
-        cancelled,
-        (e) => console.error("[StarMap AI] 스텝 실행 실패:", e),
-      );
-      if (warnings > 0 && !cancelled()) {
-        setNote(messageId, "일부 천체는 별지도에서 찾지 못했어요.");
+      try {
+        onClearOverlays();
+        await untilAborted(
+          control.waitForCatalog().then(() => undefined),
+          signal,
+        );
+        if (signal.aborted) return;
+        await runStepsInOrder(
+          steps,
+          (step) =>
+            executeStep(step, control, {
+              // 허용한 스텝에는 글·이미지가 없다. 답변은 채팅창에만 보인다.
+              onText: () => {},
+              onImage: () => {},
+              onClearOverlays: () => {
+                if (!signal.aborted) onClearOverlays();
+              },
+              onDrawLine: (from, to, color) =>
+                signal.aborted ? true : control.drawLine(from, to, color),
+              onStepWarning: (message) => {
+                warnings++;
+                console.warn("[StarMap AI]", message);
+              },
+            }),
+          signal,
+          (e) => console.error("[StarMap AI] 스텝 실행 실패:", e),
+        );
+        if (warnings > 0 && !signal.aborted) {
+          setNote(messageId, "일부 천체는 별지도에서 찾지 못했어요.");
+        }
+      } finally {
+        if (runRef.current === run) runRef.current = null;
       }
     },
-    [getControl, onClearOverlays, setNote],
+    [isEducationActive, getControl, cancelRun, onClearOverlays, setNote],
   );
 
   const send = useCallback(
@@ -276,15 +491,16 @@ export function StarmapAiChatPanel({
 
       // 듣던 중이면 버린다(stop 은 늦게 도착한 결과로 비운 입력창을 다시 채운다).
       recognitionRef.current?.abort();
-      runSeqRef.current++; // 이전 답변의 스텝이 아직 돌고 있으면 멈춘다
+      cancelRun(); // 이전 답변의 스텝이 아직 돌고 있으면 멈춘다
+      cancelAiSpeech();
       setVoiceError(null);
       addMessage({ role: "user", text: body.message });
       setInput("");
       setSending(true);
 
       const controller = new AbortController();
-      abortRef.current = controller;
-      let answer;
+      requestRef.current = controller;
+      let answer: StarmapAiChatResponse;
       try {
         answer = await sendStarmapAiChat(body, controller.signal);
       } catch (e) {
@@ -294,27 +510,38 @@ export function StarmapAiChatPanel({
         addMessage({ role: "error", text: aiErrorMessage(e) });
         return;
       } finally {
-        if (abortRef.current === controller) abortRef.current = null;
+        if (requestRef.current === controller) requestRef.current = null;
         if (!controller.signal.aborted) setSending(false);
       }
+      // 기다리는 사이 세션이 끝났거나 화면을 떠났으면 결과를 버린다.
+      if (controller.signal.aborted) return;
 
       const id = addMessage({ role: "assistant", text: answer.answer });
       onRemainingChange(remainingAfterAnswer(answer.remainingToday, remainingToday));
-      if (readAloud) speakText(answer.answer);
+      speakAnswer(answer.answer);
       await runSteps(answer.steps, id);
     },
-    [sending, messages, addMessage, onRemainingChange, remainingToday, readAloud, runSteps],
+    [
+      sending,
+      messages,
+      cancelRun,
+      cancelAiSpeech,
+      addMessage,
+      onRemainingChange,
+      remainingToday,
+      speakAnswer,
+      runSteps,
+    ],
   );
 
   const toggleReadAloud = useCallback(() => {
-    setReadAloud((on) => {
-      const next = !on;
-      storeFlag(READ_ALOUD_KEY, next);
-      if (next) warmupVoices();
-      else cancelNarration();
-      return next;
-    });
-  }, []);
+    const next = !readAloudRef.current;
+    readAloudRef.current = next;
+    setReadAloud(next);
+    storeFlag(READ_ALOUD_KEY, next);
+    if (next) warmupVoices();
+    else cancelAiSpeech();
+  }, [cancelAiSpeech]);
 
   const toggleListening = useCallback(() => {
     if (recognitionRef.current) {
@@ -332,6 +559,7 @@ export function StarmapAiChatPanel({
       rec.continuous = false;
       rec.maxAlternatives = 1;
       rec.onresult = (e) => {
+        if (recognitionRef.current !== rec) return;
         let heard = "";
         for (let i = 0; i < e.results.length; i++) heard += e.results[i][0]?.transcript ?? "";
         setInput(clampMessage(base + heard));
@@ -355,195 +583,155 @@ export function StarmapAiChatPanel({
     }
   }, [input]);
 
-  const goLogin = useCallback(() => {
-    rememberReturnPath(STARMAP_PATH);
-    router.push("/login");
-  }, [router]);
-
   const limitReached = remainingToday === 0;
   const canSend = !sending && !limitReached && input.trim() !== "";
 
   return (
-    <section
-      aria-label="별지도 AI 도우미"
-      className={`fixed z-40 flex-col overflow-hidden bg-gray-950/95 backdrop-blur-sm inset-x-0 bottom-16 h-[50vh] border-t border-white/10 md:inset-x-auto md:right-0 md:top-0 md:bottom-0 md:h-full md:w-80 md:border-l md:border-t-0 ${
-        open ? "flex" : "hidden"
-      }`}
-    >
-      <div className="flex items-start justify-between gap-2 border-b border-white/10 p-4">
-        <div className="min-w-0">
-          <h2 className="text-base font-semibold text-white">별지도 AI 도우미</h2>
-          <p className="mt-0.5 text-xs text-white/40">
-            {availability !== "enabled"
-              ? "궁금한 별자리를 물어보세요"
-              : remainingToday !== null
-                ? `오늘 ${remainingToday}번 더 물어볼 수 있어요`
-                : "궁금한 별자리를 물어보세요"}
-          </p>
-        </div>
-        <div className="flex shrink-0 items-center gap-1">
-          {availability === "enabled" && (
-            <button
-              type="button"
-              onClick={toggleReadAloud}
-              aria-pressed={readAloud}
-              title="답변 읽어 주기"
-              className={`flex h-8 items-center gap-1 rounded-full px-2 text-xs transition-colors hover:bg-white/10 ${
-                readAloud ? "text-indigo-300" : "text-white/50"
-              }`}
+    <>
+      <PanelHeader
+        subtitle={
+          remainingToday !== null
+            ? `오늘 ${remainingToday}번 더 물어볼 수 있어요`
+            : "궁금한 별자리를 물어보세요"
+        }
+        onClose={onClose}
+      >
+        <button
+          type="button"
+          onClick={toggleReadAloud}
+          aria-pressed={readAloud}
+          title="답변 읽어 주기"
+          className={`flex h-8 items-center gap-1 rounded-full px-2 text-xs transition-colors hover:bg-white/10 ${
+            readAloud ? "text-indigo-300" : "text-white/50"
+          }`}
+        >
+          {readAloud ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
+          읽어 주기
+        </button>
+      </PanelHeader>
+
+      <div
+        ref={listRef}
+        role="log"
+        aria-live="polite"
+        className="flex-1 space-y-2 overflow-y-auto p-3"
+      >
+        {messages.length === 0 && (
+          <div className="space-y-2 pt-2">
+            <p className="text-xs leading-relaxed text-white/50">
+              별자리나 별 이름을 물어보면 설명하고 별지도에서 바로 보여 드려요.
+            </p>
+            <div className="flex flex-wrap gap-1.5">
+              {SUGGESTIONS.map((s) => (
+                <button
+                  key={s}
+                  type="button"
+                  onClick={() => send(s)}
+                  disabled={sending || limitReached}
+                  className="rounded-full border border-white/15 bg-white/5 px-3 py-1 text-xs text-white/70 transition-colors hover:bg-white/10 disabled:opacity-40"
+                >
+                  {s}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+        {messages.map((m) =>
+          m.role === "user" ? (
+            <div key={m.id} className="flex justify-end">
+              <p className="max-w-[85%] whitespace-pre-wrap break-words rounded-2xl rounded-br-sm bg-indigo-600/80 px-3 py-2 text-sm text-white">
+                {m.text}
+              </p>
+            </div>
+          ) : m.role === "assistant" ? (
+            <div key={m.id} className="max-w-[92%]">
+              <p className="whitespace-pre-wrap break-words rounded-2xl rounded-bl-sm border border-white/10 bg-white/5 px-3 py-2 text-sm leading-relaxed text-white/90">
+                {m.text}
+              </p>
+              {m.note && <p className="mt-1 px-1 text-[11px] text-white/40">{m.note}</p>}
+            </div>
+          ) : (
+            <div
+              key={m.id}
+              role="alert"
+              className="rounded-xl border border-red-400/40 bg-red-500/10 px-3 py-2 text-xs leading-relaxed text-red-300"
             >
-              {readAloud ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
-              읽어 주기
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="AI 도우미 닫기"
-            className="flex h-8 w-8 items-center justify-center rounded-full text-white/50 transition-colors hover:bg-white/10 hover:text-white"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
+              {m.text}
+            </div>
+          ),
+        )}
+        {sending && <p className="px-1 text-xs text-white/40">별도리가 답을 찾는 중...</p>}
       </div>
 
-      {availability !== "enabled" ? (
-        <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
-          <p className="text-sm text-white/70">로그인하면 별지도에 바로 물어볼 수 있어요</p>
-          <button
-            type="button"
-            onClick={goLogin}
-            className="rounded-lg bg-indigo-600 px-4 py-2 text-sm text-white transition-colors hover:bg-indigo-500"
-          >
-            로그인
-          </button>
-        </div>
-      ) : (
-        <>
-          <div
-            ref={listRef}
-            role="log"
-            aria-live="polite"
-            className="flex-1 space-y-2 overflow-y-auto p-3"
-          >
-            {messages.length === 0 && (
-              <div className="space-y-2 pt-2">
-                <p className="text-xs leading-relaxed text-white/50">
-                  별자리나 별 이름을 물어보면 설명하고 별지도에서 바로 보여 드려요.
-                </p>
-                <div className="flex flex-wrap gap-1.5">
-                  {SUGGESTIONS.map((s) => (
-                    <button
-                      key={s}
-                      type="button"
-                      onClick={() => send(s)}
-                      disabled={sending || limitReached}
-                      className="rounded-full border border-white/15 bg-white/5 px-3 py-1 text-xs text-white/70 transition-colors hover:bg-white/10 disabled:opacity-40"
-                    >
-                      {s}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-            {messages.map((m) =>
-              m.role === "user" ? (
-                <div key={m.id} className="flex justify-end">
-                  <p className="max-w-[85%] whitespace-pre-wrap break-words rounded-2xl rounded-br-sm bg-indigo-600/80 px-3 py-2 text-sm text-white">
-                    {m.text}
-                  </p>
-                </div>
-              ) : m.role === "assistant" ? (
-                <div key={m.id} className="max-w-[92%]">
-                  <p className="whitespace-pre-wrap break-words rounded-2xl rounded-bl-sm border border-white/10 bg-white/5 px-3 py-2 text-sm leading-relaxed text-white/90">
-                    {m.text}
-                  </p>
-                  {m.note && <p className="mt-1 px-1 text-[11px] text-white/40">{m.note}</p>}
-                </div>
-              ) : (
-                <div
-                  key={m.id}
-                  role="alert"
-                  className="rounded-xl border border-red-400/40 bg-red-500/10 px-3 py-2 text-xs leading-relaxed text-red-300"
-                >
-                  {m.text}
-                </div>
-              ),
-            )}
-            {sending && <p className="px-1 text-xs text-white/40">별도리가 답을 찾는 중...</p>}
-          </div>
-
-          <form
-            className="border-t border-white/10 p-3"
-            onSubmit={(e) => {
+      <form
+        className="border-t border-white/10 p-3"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (canSend) send(input);
+        }}
+      >
+        {voiceError && (
+          <p role="alert" className="mb-2 text-[11px] text-red-300">
+            {voiceError}
+          </p>
+        )}
+        {limitReached && (
+          <p className="mb-2 text-[11px] text-white/50">오늘 질문할 수 있는 횟수를 모두 썼어요.</p>
+        )}
+        <div className="flex items-end gap-2">
+          <textarea
+            value={input}
+            onChange={(e) => setInput(clampMessage(e.target.value))}
+            onKeyDown={(e) => {
+              // 한글 조합 중 Enter 는 글자 확정이다 — 보내지 않는다.
+              if (e.key !== "Enter" || e.shiftKey) return;
+              if (e.nativeEvent.isComposing || e.keyCode === 229) return;
               e.preventDefault();
               if (canSend) send(input);
             }}
-          >
-            {voiceError && (
-              <p role="alert" className="mb-2 text-[11px] text-red-300">
-                {voiceError}
-              </p>
+            maxLength={MAX_MESSAGE_LENGTH}
+            rows={2}
+            placeholder={listening ? "듣고 있어요..." : "예) 오리온자리 설명해줘"}
+            aria-label="AI 도우미에게 할 질문"
+            disabled={limitReached}
+            className="min-h-[2.75rem] flex-1 resize-none rounded-lg border border-white/15 bg-white/5 px-3 py-2 text-sm text-white placeholder:text-white/30 focus:border-indigo-400/60 focus:outline-none disabled:opacity-40"
+          />
+          <div className="flex flex-col gap-1">
+            {voiceSupported && (
+              <button
+                type="button"
+                onClick={toggleListening}
+                disabled={sending || limitReached}
+                aria-pressed={listening}
+                aria-label={listening ? "음성 입력 멈추기" : "음성으로 질문하기"}
+                title={listening ? "음성 입력 멈추기" : "음성으로 질문하기"}
+                className={`flex h-9 w-9 items-center justify-center rounded-lg transition-colors disabled:opacity-30 ${
+                  listening
+                    ? "bg-red-500/80 text-white hover:bg-red-500"
+                    : "bg-white/10 text-white/70 hover:bg-white/20 hover:text-white"
+                }`}
+              >
+                {listening ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
+              </button>
             )}
-            {limitReached && (
-              <p className="mb-2 text-[11px] text-white/50">오늘 질문할 수 있는 횟수를 모두 썼어요.</p>
-            )}
-            <div className="flex items-end gap-2">
-              <textarea
-                value={input}
-                onChange={(e) => setInput(clampMessage(e.target.value))}
-                onKeyDown={(e) => {
-                  // 한글 조합 중 Enter 는 글자 확정이다 — 보내지 않는다.
-                  if (e.key !== "Enter" || e.shiftKey) return;
-                  if (e.nativeEvent.isComposing || e.keyCode === 229) return;
-                  e.preventDefault();
-                  if (canSend) send(input);
-                }}
-                maxLength={MAX_MESSAGE_LENGTH}
-                rows={2}
-                placeholder={listening ? "듣고 있어요..." : "예) 오리온자리 설명해줘"}
-                aria-label="AI 도우미에게 할 질문"
-                disabled={limitReached}
-                className="min-h-[2.75rem] flex-1 resize-none rounded-lg border border-white/15 bg-white/5 px-3 py-2 text-sm text-white placeholder:text-white/30 focus:border-indigo-400/60 focus:outline-none disabled:opacity-40"
-              />
-              <div className="flex flex-col gap-1">
-                {voiceSupported && (
-                  <button
-                    type="button"
-                    onClick={toggleListening}
-                    disabled={sending || limitReached}
-                    aria-pressed={listening}
-                    aria-label={listening ? "음성 입력 멈추기" : "음성으로 질문하기"}
-                    title={listening ? "음성 입력 멈추기" : "음성으로 질문하기"}
-                    className={`flex h-9 w-9 items-center justify-center rounded-lg transition-colors disabled:opacity-30 ${
-                      listening
-                        ? "bg-red-500/80 text-white hover:bg-red-500"
-                        : "bg-white/10 text-white/70 hover:bg-white/20 hover:text-white"
-                    }`}
-                  >
-                    {listening ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
-                  </button>
-                )}
-                <button
-                  type="submit"
-                  disabled={!canSend}
-                  aria-label="질문 보내기"
-                  title="질문 보내기"
-                  className="flex h-9 w-9 items-center justify-center rounded-lg bg-indigo-600 text-white transition-colors hover:bg-indigo-500 disabled:opacity-30"
-                >
-                  <SendHorizontal className="h-4 w-4" />
-                </button>
-              </div>
-            </div>
-            <div className="mt-1 flex justify-between text-[10px] text-white/30">
-              <span>AI 답변은 틀릴 수 있어요.</span>
-              <span aria-live="off">
-                {input.length}/{MAX_MESSAGE_LENGTH}
-              </span>
-            </div>
-          </form>
-        </>
-      )}
-    </section>
+            <button
+              type="submit"
+              disabled={!canSend}
+              aria-label="질문 보내기"
+              title="질문 보내기"
+              className="flex h-9 w-9 items-center justify-center rounded-lg bg-indigo-600 text-white transition-colors hover:bg-indigo-500 disabled:opacity-30"
+            >
+              <SendHorizontal className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+        <div className="mt-1 flex justify-between text-[10px] text-white/30">
+          <span>AI 답변은 틀릴 수 있어요.</span>
+          <span aria-live="off">
+            {input.length}/{MAX_MESSAGE_LENGTH}
+          </span>
+        </div>
+      </form>
+    </>
   );
 }

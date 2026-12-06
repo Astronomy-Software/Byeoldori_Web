@@ -18,8 +18,8 @@ export class StarmapAiResponseError extends Error {
 }
 
 // GET /ai/starmap/status → { enabled, remainingToday }
-export async function getStarmapAiStatus(): Promise<StarmapAiStatus> {
-  return parseStatus(await apiFetch<unknown>("/ai/starmap/status"));
+export async function getStarmapAiStatus(signal?: AbortSignal): Promise<StarmapAiStatus> {
+  return parseStatus(await apiFetch<unknown>("/ai/starmap/status", { signal }));
 }
 
 // POST /ai/starmap/chat → { answer, steps }

@@ -8,6 +8,11 @@ import {
   clampMessage,
   completedTurns,
   isDailyLimitError,
+  isSupportedIsoTime,
+  STATUS_RECHECK_MS,
+  shouldRecheckStatus,
+  statusFailureKind,
+  untilAborted,
   nextRemaining,
   remainingAfterAnswer,
   parseChatResponse,
@@ -236,20 +241,118 @@ test("runStepsInOrder: 순서대로 실행하고, 실패해도 계속하고, 취
     { type: "camera-move", target: "C" },
     { type: "camera-move", target: "D" },
   ]);
-  let cancelled = false;
+  const run = new AbortController();
   const ran = await runStepsInOrder(
     steps,
     async (s) => {
       seen.push(s.target!);
       if (s.target === "B") throw new Error("boom");
-      if (s.target === "C") cancelled = true;
+      if (s.target === "C") run.abort();
     },
-    () => cancelled,
+    run.signal,
     (e) => errors.push(e),
   );
   assert.deepEqual(seen, ["A", "B", "C"]);
-  assert.equal(ran, 3);
+  assert.equal(ran, 2);
   assert.equal(errors.length, 1);
+});
+
+test("runStepsInOrder: 취소하면 진행 중인 스텝의 대기를 기다리지 않고 바로 끝난다", async () => {
+  const run = new AbortController();
+  const seen: string[] = [];
+  const steps = sanitizeAiSteps([
+    { type: "camera-move", target: "A" },
+    { type: "camera-move", target: "B" },
+  ]);
+  const started = Date.now();
+  const done = runStepsInOrder(
+    steps,
+    (s) => {
+      seen.push(s.target!);
+      return new Promise<void>((r) => setTimeout(r, 5000).unref());
+    },
+    run.signal,
+  );
+  setTimeout(() => run.abort(), 10);
+  assert.equal(await done, 0);
+  assert.deepEqual(seen, ["A"]);
+  assert.ok(Date.now() - started < 1000);
+});
+
+test("runStepsInOrder: 이미 취소된 실행은 아무 스텝도 실행하지 않는다", async () => {
+  const run = new AbortController();
+  run.abort();
+  let calls = 0;
+  const ran = await runStepsInOrder(
+    sanitizeAiSteps([{ type: "clear-overlays" }]),
+    async () => {
+      calls++;
+    },
+    run.signal,
+  );
+  assert.equal(ran, 0);
+  assert.equal(calls, 0);
+});
+
+test("untilAborted: 작업 오류는 그대로 던지고, 취소되면 바로 끝난다", async () => {
+  const live = new AbortController();
+  await assert.rejects(untilAborted(Promise.reject(new Error("x")), live.signal), /x/);
+  await untilAborted(Promise.resolve(), live.signal);
+  const stopped = new AbortController();
+  stopped.abort();
+  await untilAborted(new Promise<void>(() => {}), stopped.signal);
+});
+
+test("shouldRecheckStatus·statusFailureKind", () => {
+  assert.equal(shouldRecheckStatus(0, STATUS_RECHECK_MS), true);
+  assert.equal(shouldRecheckStatus(1000, 1000 + STATUS_RECHECK_MS - 1), false);
+  assert.equal(shouldRecheckStatus(1000, 2000, 500), true);
+  assert.equal(statusFailureKind({ status: 404 }), "disabled");
+  assert.equal(statusFailureKind({ status: 503 }), "error");
+  assert.equal(statusFailureKind({ status: 500 }), "error");
+  assert.equal(statusFailureKind(new TypeError("Failed to fetch")), "error");
+  assert.equal(statusFailureKind(null), "error");
+});
+
+test("isSupportedIsoTime: 시간대가 명시된 1000~3000년 ISO 시각만 받는다", () => {
+  for (const ok of [
+    "2026-12-24T21:00:00+09:00",
+    "2026-01-01T00:00:00Z",
+    "2026-01-01T00:00Z",
+    "1000-01-01T00:00:00.123Z",
+    "3000-12-31T23:59:59-05:00",
+    "2028-02-29T12:00:00Z",
+  ]) {
+    assert.equal(isSupportedIsoTime(ok), true, ok);
+  }
+  for (const bad of [
+    "2026-12-24T21:00:00",
+    "2026-12-24",
+    "+275760-09-13T00:00:00Z",
+    "0999-12-31T23:59:59Z",
+    "3001-01-01T00:00:00Z",
+    "2026-02-30T00:00:00Z",
+    "2026-13-01T00:00:00Z",
+    "2026-01-01T24:00:00Z",
+    "Dec 24 2026 21:00 GMT+0900",
+    "어젯밤",
+    12345,
+    null,
+  ]) {
+    assert.equal(isSupportedIsoTime(bad), false, String(bad));
+  }
+  assert.deepEqual(sanitizeAiSteps([{ type: "set-time", datetime: "2026-12-24T21:00:00" }]), []);
+  assert.deepEqual(sanitizeAiSteps([{ type: "set-time", time: "9999-01-01T00:00:00Z" }]), []);
+});
+
+test("sanitizeAiSteps: 별 목록은 앞쪽만 살피고 20개를 모으면 멈춘다", () => {
+  const many = Array.from({ length: 1000 }, (_, i) => `S${i}`);
+  const [step] = sanitizeAiSteps([{ type: "highlight-stars", stars: many }]);
+  assert.equal(step.stars!.length, 20);
+  assert.equal(step.stars![19], "S19");
+  // 앞 50개가 모두 잘못된 값이면 그 뒤는 보지 않는다
+  const junkFirst = [...Array.from({ length: 50 }, () => 0), "Rigel"];
+  assert.deepEqual(sanitizeAiSteps([{ type: "highlight-stars", stars: junkFirst }]), []);
 });
 
 test("speechRecognitionCtor: 표준·webkit 생성자를 찾고, 없으면 null", () => {

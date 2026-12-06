@@ -65,6 +65,17 @@ function loadImageSize(url: string): Promise<{ w: number; h: number } | null> {
   });
 }
 
+/**
+ * 관측자 방위(yaw)·고도(pitch, 라디안)를 엔진 OBSERVED 좌표의 단위 벡터로 바꾼다
+ * (엔진 vec3_to_sphe 의 역: x=cos·cos, y=cos·sin, z=sin). 숫자가 아니면 null.
+ */
+export function viewVector(yaw: unknown, pitch: unknown): [number, number, number] | null {
+  if (typeof yaw !== "number" || typeof pitch !== "number") return null;
+  if (!Number.isFinite(yaw) || !Number.isFinite(pitch)) return null;
+  const c = Math.cos(pitch);
+  return [c * Math.cos(yaw), c * Math.sin(yaw), Math.sin(pitch)];
+}
+
 export class StellariumControl {
   private iframe: HTMLIFrameElement;
   private circleHandles: StelObject[] = [];
@@ -134,6 +145,28 @@ export class StellariumControl {
     } catch (e) {
       console.error("[Stel] gotoStar 오류:", e);
       return false;
+    }
+  }
+
+  /**
+   * 진행 중인 카메라 이동(pointAndLock 애니메이션)을 지금 화면 방향에서 멈추고 대상 잠금을 푼다.
+   * 엔진의 lookAt(방향, 0)은 진행 중 애니메이션을 지우고 즉시 그 방향을 본다(core_lookat).
+   */
+  stopCameraMotion(): void {
+    try {
+      const api = this.api;
+      if (!api) return;
+      const { stel } = api;
+      const observer = stel.core.observer;
+      const dir = viewVector(observer.yaw, observer.pitch);
+      try {
+        stel.core.lock = null;
+      } catch {
+        // lock 속성이 없는 빌드면 무시
+      }
+      if (dir && typeof stel.lookAt === "function") stel.lookAt(dir, 0);
+    } catch (e) {
+      console.error("[Stel] stopCameraMotion 오류:", e);
     }
   }
 

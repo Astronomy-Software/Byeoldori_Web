@@ -51,11 +51,14 @@ export function speak(text: string): void {
   speakText(text);
 }
 
-/** 나레이션 설정과 무관하게 읽는다(별지도 AI 도우미의 '읽어 주기'는 자체 토글을 쓴다) */
-export function speakText(text: string): void {
-  if (!hasSpeech()) return;
+/**
+ * 나레이션 설정과 무관하게 읽는다(별지도 AI 도우미의 '읽어 주기'는 자체 토글을 쓴다).
+ * 읽기 시작한 발화를 돌려준다 — 호출한 쪽이 자기 발화인지 알아보고 그것만 멈출 수 있게.
+ */
+export function speakText(text: string): SpeechSynthesisUtterance | null {
+  if (!hasSpeech()) return null;
   const clean = (text ?? "").trim();
-  if (!clean) return;
+  if (!clean) return null;
 
   try {
     window.speechSynthesis.cancel(); // 중복/겹침 방지
@@ -66,8 +69,10 @@ export function speakText(text: string): void {
     const voice = pickKoreanVoice();
     if (voice) utter.voice = voice;
     window.speechSynthesis.speak(utter);
+    return utter;
   } catch {
     // 음성 실패해도 자막으로 충분히 진행됨
+    return null;
   }
 }
 

@@ -147,14 +147,31 @@ export default function StarMapPage() {
   // 퀴즈 스텝 id → 고른 보기. 첫 응답만 기록한다(되돌리기 없음).
   const [quizAnswers, setQuizAnswers] = useState<Record<string, number>>({});
   const [quizSummary, setQuizSummary] = useState<QuizSummary | null>(null);
-  // 별지도 AI 도우미 — 로그인 전에는 로그인 안내, 서버가 꺼 두었으면(또는 상태를 못 읽으면) 숨긴다.
-  const ai = useStarmapAiAvailability();
+  // 별지도 AI 도우미 — 로그인 전에는 로그인 안내, 상태를 못 읽으면 다시 시도 안내, 서버가 꺼 두었으면 숨긴다.
   const [aiOpen, setAiOpen] = useState(false);
-  const aiVisible = ai.availability === "signed-out" || ai.availability === "enabled";
+  const ai = useStarmapAiAvailability(aiOpen);
+  const aiVisible =
+    ai.availability === "signed-out" ||
+    ai.availability === "enabled" ||
+    ai.availability === "error";
   // 교육 패널과 같은 자리(데스크톱 오른쪽·모바일 하단 시트)를 쓰므로 교육 패널이 열리면 가린다.
   const aiPanelOpen = aiOpen && aiVisible && !eduMode;
   const sheetOpen = eduMode || aiPanelOpen;
   const getControl = useCallback(() => controlRef.current, []);
+  const aiTriggerRef = useRef<HTMLButtonElement>(null);
+  // 패널 안에서 닫으면 포커스를 여는 버튼으로 되돌린다(숨겨진 버튼에 포커스가 남지 않게).
+  const closeAi = useCallback(() => {
+    setAiOpen(false);
+    aiTriggerRef.current?.focus();
+  }, []);
+  // 교육 프로그램이 별지도를 쓰는 중인지(시작 준비 중 포함). AI 스텝 실행·읽기를 막는 데 쓴다.
+  const eduOwnsMapRef = useRef(false);
+  const isEducationActive = useCallback(() => eduOwnsMapRef.current, []);
+  // AI 도우미가 등록한 '즉시 멈춤' 함수. 교육 프로그램을 시작할 때 가장 먼저 부른다.
+  const aiCancelRef = useRef<(() => void) | null>(null);
+  const registerAiCancel = useCallback((cancel: (() => void) | null) => {
+    aiCancelRef.current = cancel;
+  }, []);
 
   useEffect(() => {
     setNarrationMuted(!isNarrationEnabled());
@@ -240,6 +257,11 @@ export default function StarMapPage() {
     return () => window.removeEventListener("message", handler);
   }, []);
 
+  // 프로그램이 끝나거나 닫히면 별지도를 다시 AI 도우미가 쓸 수 있다.
+  useEffect(() => {
+    eduOwnsMapRef.current = activeProgram !== null;
+  }, [activeProgram]);
+
   const clearAllOverlays = useCallback(() => {
     controlRef.current?.clearOverlays();
     setImageOverlay(null);
@@ -247,6 +269,9 @@ export default function StarMapPage() {
 
   const startProgram = useCallback(
     async (program: EducationProgram) => {
+      // 별지도를 교육이 넘겨받는다 — 오버레이를 지우거나 기다리기 전에 AI 실행·읽기를 동기로 멈춘다.
+      eduOwnsMapRef.current = true;
+      aiCancelRef.current?.();
       warmupVoices(); // 사용자 제스처 시점에 음성 목록 로드
       clearAllOverlays();
       setCharText(null);
@@ -571,6 +596,7 @@ export default function StarMapPage() {
         </button>
         {aiVisible && (
           <button
+            ref={aiTriggerRef}
             aria-expanded={aiPanelOpen}
             className="rounded-full border border-white/20 bg-black/70 px-4 py-2 text-sm text-white shadow-lg backdrop-blur-sm transition-colors hover:bg-white/15"
             onClick={() => {
@@ -621,12 +647,15 @@ export default function StarMapPage() {
       {aiVisible && (
         <StarmapAiChatPanel
           open={aiPanelOpen}
-          onClose={() => setAiOpen(false)}
+          onClose={closeAi}
           availability={ai.availability}
           remainingToday={ai.remainingToday}
           onRemainingChange={ai.setRemainingToday}
+          onRetryStatus={ai.retry}
+          checkingStatus={ai.checking}
           stelReady={stelReady}
-          programActive={activeProgram !== null}
+          isEducationActive={isEducationActive}
+          registerCancel={registerAiCancel}
           getControl={getControl}
           onClearOverlays={clearAllOverlays}
         />

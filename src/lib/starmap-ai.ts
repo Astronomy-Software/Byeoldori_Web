@@ -13,6 +13,12 @@ export const MAX_ANSWER_LENGTH = 4000;
 
 const MAX_NAME_LENGTH = 80;
 const MAX_HIGHLIGHT_STARS = 20;
+const MAX_STAR_ENTRIES_SCANNED = 50;
+// 별지도에 보낼 수 있는 연도 범위
+const MIN_YEAR = 1000;
+const MAX_YEAR = 3000;
+const ISO_WITH_OFFSET =
+  /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,9})?)?(Z|[+-]\d{2}:\d{2})$/;
 // 스텝 배열이 비정상적으로 길어도 앞부분만 살펴본다.
 const MAX_RAW_STEPS = 50;
 const MIN_CAMERA_SECONDS = 0.5;
@@ -78,6 +84,20 @@ function optionalBool(v: unknown): boolean | undefined {
   return typeof v === "boolean" ? v : undefined;
 }
 
+/** 시간대(Z 또는 ±hh:mm)가 붙은 ISO 시각이고 연도가 1000~3000 이며 실제 날짜인지. */
+export function isSupportedIsoTime(v: unknown): v is string {
+  if (typeof v !== "string") return false;
+  const m = ISO_WITH_OFFSET.exec(v);
+  if (!m) return false;
+  const [year, month, day, hour, minute, second] = m.slice(1, 7).map((x) => Number(x ?? 0));
+  if (year < MIN_YEAR || year > MAX_YEAR) return false;
+  if (month < 1 || month > 12 || hour > 23 || minute > 59 || second > 59) return false;
+  // 2월 30일처럼 넘치는 날짜를 거른다(Date 는 다음 달로 넘겨 버린다).
+  const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  if (day < 1 || day > daysInMonth) return false;
+  return !Number.isNaN(new Date(v).getTime());
+}
+
 function sanitizeOne(raw: unknown): EduStep | null {
   if (!isRecord(raw)) return null;
   const type = raw.type;
@@ -98,10 +118,13 @@ function sanitizeOne(raw: unknown): EduStep | null {
 
     case "highlight-stars": {
       if (!Array.isArray(raw.stars)) return null;
-      const stars = raw.stars
-        .map(cleanName)
-        .filter((s): s is string => s !== null)
-        .slice(0, MAX_HIGHLIGHT_STARS);
+      // 앞에서부터 정해진 개수만 살피고, 유효한 이름 20개를 모으면 멈춘다.
+      const stars: string[] = [];
+      for (const item of raw.stars.slice(0, MAX_STAR_ENTRIES_SCANNED)) {
+        const name = cleanName(item);
+        if (name) stars.push(name);
+        if (stars.length >= MAX_HIGHLIGHT_STARS) break;
+      }
       if (stars.length === 0) return null;
       const step: EduStep = { type: "highlight-stars", stars };
       const color = cleanColor(raw.color);
@@ -133,10 +156,9 @@ function sanitizeOne(raw: unknown): EduStep | null {
     }
 
     case "set-time": {
-      // 서버 계약은 datetime, 교육 실행기는 time 을 쓴다. 시각으로 읽히는 값만 받는다.
+      // 서버 계약은 datetime, 교육 실행기는 time 을 쓴다. 시간대가 명시된 ISO 시각만 받는다.
       const value = typeof raw.datetime === "string" ? raw.datetime : raw.time;
-      if (typeof value !== "string" || value.length > 64) return null;
-      if (Number.isNaN(new Date(value).getTime())) return null;
+      if (!isSupportedIsoTime(value)) return null;
       return { type: "set-time", time: value };
     }
 
@@ -258,27 +280,69 @@ export function isDailyLimitError(e: unknown): boolean {
   return typeof e === "object" && e !== null && (e as { status?: unknown }).status === 429;
 }
 
+/** 작업이 끝나거나 signal 이 취소되면(먼저 오는 쪽) 끝나는 약속. 작업의 오류는 그대로 던진다. */
+export function untilAborted(work: Promise<void>, signal: AbortSignal): Promise<void> {
+  if (signal.aborted) return Promise.resolve();
+  return new Promise<void>((resolve, reject) => {
+    const onAbort = () => resolve();
+    signal.addEventListener("abort", onAbort, { once: true });
+    work.then(
+      () => {
+        signal.removeEventListener("abort", onAbort);
+        resolve();
+      },
+      (e) => {
+        signal.removeEventListener("abort", onAbort);
+        reject(e);
+      },
+    );
+  });
+}
+
 /**
- * 스텝을 순서대로 실행한다. 새 질문·교육 프로그램 시작·화면 이탈로 취소되면 다음 스텝부터 멈춘다.
- * 스텝 하나가 실패해도 나머지는 계속한다(별지도는 계속 쓸 수 있어야 한다). 실행한 스텝 수를 돌려준다.
+ * 스텝을 순서대로 실행한다. 새 질문·교육 프로그램 시작·화면 이탈로 signal 이 취소되면
+ * 진행 중인 스텝의 대기도 바로 끝내고 다음 스텝부터 멈춘다.
+ * 스텝 하나가 실패해도 나머지는 계속한다(별지도는 계속 쓸 수 있어야 한다). 끝까지 실행한 스텝 수를 돌려준다.
  */
 export async function runStepsInOrder(
   steps: readonly EduStep[],
   exec: (step: EduStep) => Promise<void>,
-  isCancelled: () => boolean,
+  signal: AbortSignal,
   onError?: (e: unknown) => void,
 ): Promise<number> {
   let ran = 0;
   for (const step of steps) {
-    if (isCancelled()) break;
+    if (signal.aborted) break;
     try {
-      await exec(step);
+      await untilAborted(exec(step), signal);
     } catch (e) {
-      onError?.(e);
+      if (!signal.aborted) onError?.(e);
     }
+    if (signal.aborted) break;
     ran++;
   }
   return ran;
+}
+
+export const STATUS_RECHECK_MS = 15_000;
+
+/** 패널을 다시 열거나 탭으로 돌아왔을 때 상태를 다시 물을지(너무 잦은 호출은 막는다). */
+export function shouldRecheckStatus(
+  lastCheckedAt: number,
+  now: number,
+  minGapMs: number = STATUS_RECHECK_MS,
+): boolean {
+  return now - lastCheckedAt >= minGapMs;
+}
+
+/**
+ * 상태 조회 실패를 분류한다. 404(기능이 없는 서버)만 꺼진 것으로 보고,
+ * 네트워크 오류·5xx·503 등은 다시 시도할 수 있는 오류로 본다.
+ */
+export function statusFailureKind(e: unknown): "disabled" | "error" {
+  const status =
+    typeof e === "object" && e !== null ? (e as { status?: unknown }).status : undefined;
+  return status === 404 ? "disabled" : "error";
 }
 
 /** 브라우저 음성 인식 생성자(표준 또는 webkit 접두사). 없으면 null — 마이크 버튼을 숨긴다. */
