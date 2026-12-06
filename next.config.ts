@@ -18,7 +18,7 @@ const csp = [
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob: https:",
   "font-src 'self' data:",
-  "connect-src 'self' https://openapi.map.naver.com https://oapi.map.naver.com https://*.map.naver.com https://*.pstatic.net https://*.navercorp.com https://api.byeoldori.com https://storage.googleapis.com https://navermaps.github.io",
+  "connect-src 'self' https://openapi.map.naver.com https://oapi.map.naver.com https://*.map.naver.com https://*.pstatic.net https://*.navercorp.com https://api.byeoldori.com https://storage.googleapis.com https://navermaps.github.io https://naveropenapi.apigw.ntruss.com",
   "frame-src 'self'",
   "worker-src 'self' blob:",
 ]
