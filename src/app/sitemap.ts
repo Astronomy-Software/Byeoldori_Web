@@ -1,26 +1,18 @@
 import type { MetadataRoute } from "next";
-import { siteUrl } from "@/lib/seo";
+import { getPublicSites, listPublicPostIds } from "@/lib/api/public-server";
+import { buildSitemapEntries, type SitemapPosts } from "@/lib/seo/sitemap-entries";
 
+export const revalidate = 3600;
 
-export default function sitemap(): MetadataRoute.Sitemap {
-  const lastModified = new Date();
+const MAX_POST_PAGES = 20;
 
-  // 공개 경로만 포함 (인증 경로 제외)
-  const routes: {
-    path: string;
-    changeFrequency: MetadataRoute.Sitemap[number]["changeFrequency"];
-    priority: number;
-  }[] = [
-    { path: "/", changeFrequency: "weekly", priority: 1 },
-    { path: "/starmap", changeFrequency: "weekly", priority: 0.8 },
-    { path: "/privacy", changeFrequency: "yearly", priority: 0.3 },
-    { path: "/terms", changeFrequency: "yearly", priority: 0.3 },
-  ];
-
-  return routes.map((route) => ({
-    url: `${siteUrl}${route.path === "/" ? "" : route.path}`,
-    lastModified,
-    changeFrequency: route.changeFrequency,
-    priority: route.priority,
-  }));
+export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
+  const [sites, review, free, education] = await Promise.all([
+    getPublicSites().catch(() => []),
+    listPublicPostIds("REVIEW", MAX_POST_PAGES).catch(() => []),
+    listPublicPostIds("FREE", MAX_POST_PAGES).catch(() => []),
+    listPublicPostIds("EDUCATION", MAX_POST_PAGES).catch(() => []),
+  ]);
+  const posts: SitemapPosts = { REVIEW: review, FREE: free, EDUCATION: education };
+  return buildSitemapEntries(sites, posts, new Date());
 }
