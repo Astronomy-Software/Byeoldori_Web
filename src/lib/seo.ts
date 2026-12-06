@@ -7,6 +7,19 @@ export const siteUrl =
 
 export const SITE_NAME = "별도리";
 
+// 하위 레이아웃이 제목을 문자열로 정하면 그 아래 페이지에는 템플릿이 이어지지 않는다(Next 메타데이터 규칙).
+// 하위 레이아웃도 { default, template: TITLE_TEMPLATE } 로 써서 상세 페이지 <title> 에도 " | 별도리" 가 붙게 한다.
+export const TITLE_TEMPLATE = `%s | ${SITE_NAME}`;
+
+export const SITE_DESCRIPTION =
+  "천체 관측 초보자를 위한 교육 플랫폼. 별지도, 관측지 추천, 커뮤니티를 제공합니다.";
+
+// 404 화면 메타. 404 응답에는 Next 가 robots noindex 를 직접 넣으므로, 레이아웃의 robots 를 비워 태그가 하나만 남게 한다.
+export const NOT_FOUND_METADATA: Metadata = {
+  title: "페이지를 찾을 수 없습니다",
+  robots: null,
+};
+
 // 공유 미리보기용 1200x630 이미지(public/og-image.jpg).
 export const OG_IMAGE = {
   url: "/og-image.jpg",

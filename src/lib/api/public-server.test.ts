@@ -113,7 +113,7 @@ test("listPublicPosts: 최신순 한 쪽을 받고 실패하면 null", async () 
   assert.equal(await listPublicPosts("FREE", 0), null);
 });
 
-test("listPublicPostIds: maxPages까지, updatedAt 없으면 createdAt", async () => {
+test("listPublicPostIds: maxPages까지, updatedAt 없으면 createdAt, 제목·요약 포함", async () => {
   const calls = mockFetch((url) => {
     const page = Number(new URL(url).searchParams.get("page"));
     return json({
@@ -121,8 +121,8 @@ test("listPublicPostIds: maxPages까지, updatedAt 없으면 createdAt", async (
       message: "",
       data: {
         content: [
-          { id: page * 10 + 1, createdAt: "c1", updatedAt: "u1" },
-          { id: page * 10 + 2, createdAt: "c2" },
+          { id: page * 10 + 1, title: "t1", contentSummary: "s1", createdAt: "c1", updatedAt: "u1" },
+          { id: page * 10 + 2, title: "t2", contentSummary: "", createdAt: "c2" },
         ],
         page,
         size: 2,
@@ -133,10 +133,10 @@ test("listPublicPostIds: maxPages까지, updatedAt 없으면 createdAt", async (
   });
   const out = await listPublicPostIds("REVIEW", 2);
   assert.deepEqual(out, [
-    { id: 1, updatedAt: "u1" },
-    { id: 2, updatedAt: "c2" },
-    { id: 11, updatedAt: "u1" },
-    { id: 12, updatedAt: "c2" },
+    { id: 1, updatedAt: "u1", title: "t1", summary: "s1" },
+    { id: 2, updatedAt: "c2", title: "t2", summary: "" },
+    { id: 11, updatedAt: "u1", title: "t1", summary: "s1" },
+    { id: 12, updatedAt: "c2", title: "t2", summary: "" },
   ]);
   assert.equal(calls.length, 2);
   assert.match(calls[0].url, /\/community\/REVIEW\/posts\?/);

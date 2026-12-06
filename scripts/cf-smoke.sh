@@ -43,7 +43,16 @@ check /login 200 text/html '별도리' 5000
 check /community 200 text/html '별도리' 5000
 check /observatory 200 text/html '별도리' 5000
 check /observatory/1 200 text/html '별도리' 5000
-check /community/free/1 200 text/html '별도리' 5000
+# 글 상세는 실제로 있는 글이어야 200 이다(없는 글은 404). 공개 API(운영) 데이터를 쓰므로 사이트맵에 실린 글 하나를 고른다.
+POST_PATH=$(curl -s --max-time 40 "$BASE/sitemap.xml" | grep -oE 'https://byeoldori\.com/community/(review|program|free)/[0-9]+' | head -1 | sed 's#^https://byeoldori\.com##')
+if [ -n "$POST_PATH" ]; then
+  check "$POST_PATH" 200 text/html '별도리' 5000
+else
+  echo "FAIL 사이트맵에 글 주소가 없어 글 상세를 확인하지 못했다"; FAIL=1
+fi
+# 없는 글·관측지는 404(빈 200 이 아니어야 한다)
+check /community/free/999999999 404 text/html '-' 1000
+check /observatory/999999999 404 text/html '-' 1000
 check /no-such-page 404 text/html '-' 1000
 # 메타데이터·정적 파일·이미지
 check /sitemap.xml 200 application/xml 'https://byeoldori.com' 200

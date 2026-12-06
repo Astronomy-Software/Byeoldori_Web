@@ -16,5 +16,5 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     listPublicPostIds("EDUCATION", MAX_POST_PAGES, FETCH_REVALIDATE).catch(() => []),
   ]);
   const posts: SitemapPosts = { REVIEW: review, FREE: free, EDUCATION: education };
-  return buildSitemapEntries(sites, posts, new Date());
+  return buildSitemapEntries(sites, posts);
 }

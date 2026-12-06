@@ -4,12 +4,14 @@ import { parseSiteId } from "./site-load.ts";
 
 export type SiteRouteDecision =
   | { kind: "not-found" }
-  | { kind: "render"; site: ObservationSiteDetail | null };
+  // 공개 API 가 5xx·타임아웃·네트워크 오류로 답하지 못함. 404 도 200 도 아닌 5xx(오류 화면·다시 시도)로 응답한다.
+  | { kind: "unavailable" }
+  | { kind: "render"; site: ObservationSiteDetail };
 
-// 잘못된 id 와 확정된 404 만 notFound, 일시 오류는 초기 데이터 없이 렌더해 클라이언트가 다시 받게 한다.
+// 잘못된 id 와 확정된 404 만 notFound.
 export function decideSiteRoute(rawId: string, result: PublicSiteResult | null): SiteRouteDecision {
   if (parseSiteId(rawId) === null) return { kind: "not-found" };
-  if (!result || result.kind === "error") return { kind: "render", site: null };
+  if (!result || result.kind === "error") return { kind: "unavailable" };
   if (result.kind === "not-found") return { kind: "not-found" };
   return { kind: "render", site: result.site };
 }

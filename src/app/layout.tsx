@@ -2,8 +2,7 @@ import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import { Toaster } from "@/components/ui/sonner";
-import { OG_IMAGE } from "@/lib/seo";
-import { siteUrl } from "@/lib/seo";
+import { OG_IMAGE, SITE_DESCRIPTION, TITLE_TEMPLATE, siteUrl } from "@/lib/seo";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -21,16 +20,14 @@ export const metadata: Metadata = {
   metadataBase: new URL(siteUrl),
   title: {
     default: "별도리 - 천체 관측 교육 플랫폼",
-    template: "%s | 별도리",
+    template: TITLE_TEMPLATE,
   },
-  description:
-    "천체 관측 초보자를 위한 교육 플랫폼. 별지도, 관측지 추천, 커뮤니티를 제공합니다.",
+  description: SITE_DESCRIPTION,
   openGraph: {
     type: "website",
     siteName: "별도리",
     title: "별도리 - 천체 관측 교육 플랫폼",
-    description:
-      "천체 관측 초보자를 위한 교육 플랫폼. 별지도, 관측지 추천, 커뮤니티를 제공합니다.",
+    description: SITE_DESCRIPTION,
     url: siteUrl,
     locale: "ko_KR",
     images: [OG_IMAGE],

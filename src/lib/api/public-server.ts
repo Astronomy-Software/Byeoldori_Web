@@ -190,15 +190,18 @@ export async function listPublicPostIds(
   type: "REVIEW" | "FREE" | "EDUCATION",
   maxPages: number,
   revalidateSeconds = REVALIDATE_SECONDS,
-): Promise<{ id: number; updatedAt?: string }[]> {
+): Promise<{ id: number; updatedAt?: string; title?: string; summary?: string }[]> {
   const items = await collectPublicPages<PostSummary & { updatedAt?: string }>(
     (page) => `community/${type}/posts?page=${page}&size=${POSTS_PAGE_SIZE}`,
     maxPages,
     false,
     revalidateSeconds,
   );
+  // 제목·요약은 사이트맵에서 내용 없는 글을 거르는 데만 쓴다.
   return (items ?? []).map((p) => ({
     id: p.id,
     updatedAt: p.updatedAt ?? p.createdAt,
+    title: p.title,
+    summary: p.contentSummary,
   }));
 }
