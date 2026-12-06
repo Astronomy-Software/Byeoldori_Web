@@ -51,7 +51,7 @@ async function fetchPublicResult(path: string): Promise<FetchResult> {
     if (res.status === 404) return { kind: "not-found" };
     if (!res.ok) return { kind: "error" };
     const data = unwrap(await res.json());
-    return data == null ? { kind: "not-found" } : { kind: "ok", data };
+    return data == null ? { kind: "error" } : { kind: "ok", data };
   } catch {
     return { kind: "error" };
   } finally {
@@ -110,7 +110,10 @@ export type PublicSiteResult =
 
 export async function getPublicSiteResult(id: number): Promise<PublicSiteResult> {
   const r = await fetchPublicResult(`observationsites/${id}`);
-  if (r.kind === "ok") return { kind: "found", site: r.data as ObservationSiteDetail };
+  if (r.kind === "ok") {
+    if (typeof r.data !== "object" || Array.isArray(r.data)) return { kind: "error" };
+    return { kind: "found", site: r.data as ObservationSiteDetail };
+  }
   return r;
 }
 

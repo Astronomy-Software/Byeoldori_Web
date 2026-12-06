@@ -211,3 +211,12 @@ test("getPublicSiteResult: 200 found, 404 not-found, 500·네트워크 오류·�
     publicFetchSettings.timeoutMs = old;
   }
 });
+
+test("getPublicSiteResult: 200 이어도 본문·data 가 null 이거나 객체가 아니면 error(404 만 not-found)", async () => {
+  mockFetch(() => json(null));
+  assert.deepEqual(await getPublicSiteResult(1), { kind: "error" });
+  mockFetch(() => json({ success: true, data: null }));
+  assert.deepEqual(await getPublicSiteResult(1), { kind: "error" });
+  mockFetch(() => json("oops"));
+  assert.deepEqual(await getPublicSiteResult(1), { kind: "error" });
+});
