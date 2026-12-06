@@ -191,7 +191,7 @@ test("listPublicPostIds: 호출자 상한이 1000쪽을 넘어도 잘리지 않�
 });
 
 test("getPublicSiteResult: 200 found, 404 not-found, 500·네트워크 오류·타임아웃 error", async () => {
-  const site = { id: 1, name: "a" };
+  const site = { id: 1, name: "a", latitude: 37, longitude: 127 };
   mockFetch(() => json({ success: true, data: site }));
   assert.deepEqual(await getPublicSiteResult(1), { kind: "found", site });
   mockFetch(() => json({ message: "x" }, 404));
@@ -219,4 +219,11 @@ test("getPublicSiteResult: 200 이어도 본문·data 가 null 이거나 객체�
   assert.deepEqual(await getPublicSiteResult(1), { kind: "error" });
   mockFetch(() => json("oops"));
   assert.deepEqual(await getPublicSiteResult(1), { kind: "error" });
+});
+
+test("getPublicSiteResult: data 가 없거나 관측지 모양이 아닌 200 은 error", async () => {
+  for (const body of [{ success: true }, { data: {} }, { data: { id: 1, name: "" , latitude: 1, longitude: 2 } }, { data: { id: "1", name: "a", latitude: 1, longitude: 2 } }]) {
+    mockFetch(() => json(body));
+    assert.deepEqual(await getPublicSiteResult(1), { kind: "error" });
+  }
 });

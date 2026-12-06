@@ -103,6 +103,17 @@ export async function getPublicSite(
   return (await fetchPublic(`observationsites/${id}`)) as ObservationSiteDetail | null;
 }
 
+function looksLikeSite(v: unknown): v is ObservationSiteDetail {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return false;
+  const o = v as Record<string, unknown>;
+  return (
+    typeof o.id === "number" && Number.isFinite(o.id) &&
+    typeof o.name === "string" && o.name.trim() !== "" &&
+    typeof o.latitude === "number" && Number.isFinite(o.latitude) &&
+    typeof o.longitude === "number" && Number.isFinite(o.longitude)
+  );
+}
+
 export type PublicSiteResult =
   | { kind: "found"; site: ObservationSiteDetail }
   | { kind: "not-found" }
@@ -111,7 +122,7 @@ export type PublicSiteResult =
 export async function getPublicSiteResult(id: number): Promise<PublicSiteResult> {
   const r = await fetchPublicResult(`observationsites/${id}`);
   if (r.kind === "ok") {
-    if (typeof r.data !== "object" || Array.isArray(r.data)) return { kind: "error" };
+    if (!looksLikeSite(r.data)) return { kind: "error" };
     return { kind: "found", site: r.data as ObservationSiteDetail };
   }
   return r;
