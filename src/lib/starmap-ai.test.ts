@@ -9,6 +9,7 @@ import {
   completedTurns,
   isDailyLimitError,
   nextRemaining,
+  remainingAfterAnswer,
   parseChatResponse,
   parseStatus,
   runStepsInOrder,
@@ -128,9 +129,13 @@ test("parseChatResponse: 답변이 글자가 아니면 null, 스텝은 걸러 �
     {
       answer: "오리온자리는 겨울철 별자리예요.",
       steps: [{ type: "camera-move", target: "Betelgeuse" }],
+      remainingToday: null,
     },
   );
-  assert.deepEqual(parseChatResponse({ answer: "답" }), { answer: "답", steps: [] });
+  assert.deepEqual(parseChatResponse({ answer: "답" }), { answer: "답", steps: [], remainingToday: null });
+  assert.equal(parseChatResponse({ answer: "답", remainingToday: 4 })?.remainingToday, 4);
+  assert.equal(parseChatResponse({ answer: "답", remainingToday: -1 })?.remainingToday, null);
+  assert.equal(parseChatResponse({ answer: "답", remainingToday: "4" })?.remainingToday, null);
   assert.equal(parseChatResponse({ answer: "가".repeat(5000) })?.answer.length, 4000);
 });
 
@@ -264,4 +269,11 @@ test("isDailyLimitError·nextRemaining", () => {
   assert.equal(nextRemaining(3), 2);
   assert.equal(nextRemaining(0), 0);
   assert.equal(nextRemaining(null), null);
+});
+
+test("remainingAfterAnswer: 서버가 준 남은 횟수를 우선, 없으면 웹에서 1 줄인다", () => {
+  assert.equal(remainingAfterAnswer(4, 9), 4);
+  assert.equal(remainingAfterAnswer(0, null), 0);
+  assert.equal(remainingAfterAnswer(null, 3), 2);
+  assert.equal(remainingAfterAnswer(null, null), null);
 });

@@ -16,7 +16,7 @@ import {
   clampMessage,
   completedTurns,
   isDailyLimitError,
-  nextRemaining,
+  remainingAfterAnswer,
   runStepsInOrder,
   speechRecognitionCtor,
 } from "@/lib/starmap-ai";
@@ -299,7 +299,7 @@ export function StarmapAiChatPanel({
       }
 
       const id = addMessage({ role: "assistant", text: answer.answer });
-      onRemainingChange(nextRemaining(remainingToday));
+      onRemainingChange(remainingAfterAnswer(answer.remainingToday, remainingToday));
       if (readAloud) speakText(answer.answer);
       await runSteps(answer.steps, id);
     },

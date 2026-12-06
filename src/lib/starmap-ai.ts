@@ -33,6 +33,8 @@ export interface StarmapAiChatRequest {
 export interface StarmapAiChatResponse {
   answer: string;
   steps: EduStep[];
+  // 이번 질문을 반영한 오늘 남은 횟수. 서버가 주지 않으면 null.
+  remainingToday: number | null;
 }
 
 export interface StarmapAiStatus {
@@ -160,20 +162,21 @@ export function parseChatResponse(raw: unknown): StarmapAiChatResponse | null {
   if (!isRecord(raw) || typeof raw.answer !== "string") return null;
   const answer = raw.answer.trim().slice(0, MAX_ANSWER_LENGTH);
   if (!answer) return null;
-  return { answer, steps: sanitizeAiSteps(raw.steps) };
+  return {
+    answer,
+    steps: sanitizeAiSteps(raw.steps),
+    remainingToday: cleanRemaining(raw.remainingToday),
+  };
+}
+
+function cleanRemaining(v: unknown): number | null {
+  return typeof v === "number" && Number.isFinite(v) && v >= 0 ? Math.floor(v) : null;
 }
 
 /** 상태 응답을 검사한다. 모양이 다르면 꺼진 것으로 본다. */
 export function parseStatus(raw: unknown): StarmapAiStatus {
   if (!isRecord(raw)) return { enabled: false, remainingToday: null };
-  const remaining = raw.remainingToday;
-  return {
-    enabled: raw.enabled === true,
-    remainingToday:
-      typeof remaining === "number" && Number.isFinite(remaining) && remaining >= 0
-        ? Math.floor(remaining)
-        : null,
-  };
+  return { enabled: raw.enabled === true, remainingToday: cleanRemaining(raw.remainingToday) };
 }
 
 /** 마지막 6개 대화만 남기고 각 글을 1000자 이내로 자른다. 빈 글·잘못된 역할은 뺀다. */
@@ -289,4 +292,12 @@ export function speechRecognitionCtor<T>(win: unknown): T | null {
 /** 대화 한 번을 마친 뒤 남은 횟수. 모르면(null) 그대로 둔다. */
 export function nextRemaining(remaining: number | null): number | null {
   return remaining === null ? null : Math.max(0, remaining - 1);
+}
+
+/** 답변을 받은 뒤 남은 횟수 — 서버가 준 값을 우선 쓰고, 없으면 웹에서 1 줄인다. */
+export function remainingAfterAnswer(
+  fromServer: number | null,
+  current: number | null,
+): number | null {
+  return fromServer ?? nextRemaining(current);
 }
