@@ -1,0 +1,112 @@
+// 서버 컴포넌트(Cloudflare Worker)에서 로그인 없이 공개 GET을 부르는 함수 모음.
+// 쿠키·인증 헤더는 보내지 않고, 실패는 null/[]로 돌려 페이지가 404·빈 목록으로 처리하게 한다.
+import type {
+  ObservationSite,
+  ObservationSiteDetail,
+  PostDetailResponse,
+  PostSummary,
+} from "@/types/api";
+
+const DEFAULT_ORIGIN = "https://api.byeoldori.com";
+const TIMEOUT_MS = 8000;
+const REVALIDATE_SECONDS = 600;
+const SITES_PAGE_SIZE = 100;
+const POSTS_PAGE_SIZE = 100;
+const SITES_MAX_PAGES = 50;
+
+export function publicApiOrigin(): string {
+  const raw = process.env.API_ORIGIN?.trim().replace(/\/+$/, "");
+  return raw || DEFAULT_ORIGIN;
+}
+
+// {success,message,data} 래퍼면 data를, 아니면 본문 그대로 돌려준다.
+function unwrap(body: unknown): unknown {
+  if (
+    body &&
+    typeof body === "object" &&
+    "success" in body &&
+    "data" in body
+  ) {
+    return (body as { data: unknown }).data;
+  }
+  return body;
+}
+
+async function fetchPublic(path: string): Promise<unknown | null> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+  try {
+    const res = await fetch(`${publicApiOrigin()}/${path}`, {
+      signal: controller.signal,
+      next: { revalidate: REVALIDATE_SECONDS },
+    } as RequestInit);
+    if (!res.ok) return null;
+    const data = unwrap(await res.json());
+    return data ?? null;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+interface PageBody<T> {
+  content: T[];
+  totalPages?: number;
+}
+
+function asPage<T>(v: unknown): PageBody<T> | null {
+  if (v && typeof v === "object" && Array.isArray((v as PageBody<T>).content)) {
+    return v as PageBody<T>;
+  }
+  return null;
+}
+
+// 0페이지부터 마지막(또는 maxPages)까지 받는다. 한 번이라도 실패하면 null.
+async function collectPublicPages<T>(
+  pathFor: (page: number) => string,
+  maxPages: number,
+): Promise<T[] | null> {
+  const items: T[] = [];
+  for (let page = 0; page < maxPages; page++) {
+    const body = asPage<T>(await fetchPublic(pathFor(page)));
+    if (!body) return null;
+    items.push(...body.content);
+    if (body.content.length === 0 || page >= (body.totalPages ?? 0) - 1) break;
+  }
+  return items;
+}
+
+export async function getPublicSite(
+  id: number,
+): Promise<ObservationSiteDetail | null> {
+  return (await fetchPublic(`observationsites/${id}`)) as ObservationSiteDetail | null;
+}
+
+export async function getPublicSites(): Promise<ObservationSite[]> {
+  const items = await collectPublicPages<ObservationSite>(
+    (page) => `observationsites?page=${page}&size=${SITES_PAGE_SIZE}`,
+    SITES_MAX_PAGES,
+  );
+  return items ?? [];
+}
+
+export async function getPublicPost(
+  id: number,
+): Promise<PostDetailResponse | null> {
+  return (await fetchPublic(`community/posts/${id}`)) as PostDetailResponse | null;
+}
+
+export async function listPublicPostIds(
+  type: "REVIEW" | "FREE" | "EDUCATION",
+  maxPages: number,
+): Promise<{ id: number; updatedAt?: string }[]> {
+  const items = await collectPublicPages<PostSummary & { updatedAt?: string }>(
+    (page) => `community/${type}/posts?page=${page}&size=${POSTS_PAGE_SIZE}`,
+    maxPages,
+  );
+  return (items ?? []).map((p) => ({
+    id: p.id,
+    updatedAt: p.updatedAt ?? p.createdAt,
+  }));
+}
