@@ -47,7 +47,13 @@ export function cancelNarration(): void {
 
 /** 대사 음성 재생 — 이전 발화는 취소하고 새로 말한다 */
 export function speak(text: string): void {
-  if (!hasSpeech() || !isNarrationEnabled()) return;
+  if (!isNarrationEnabled()) return;
+  speakText(text);
+}
+
+/** 나레이션 설정과 무관하게 읽는다(별지도 AI 도우미의 '읽어 주기'는 자체 토글을 쓴다) */
+export function speakText(text: string): void {
+  if (!hasSpeech()) return;
   const clean = (text ?? "").trim();
   if (!clean) return;
 

@@ -15,6 +15,10 @@ import {
 import { ApiError } from "@/lib/api/client";
 import { getAccessToken } from "@/lib/auth/token";
 import { QuizCard } from "@/components/education/quiz-card";
+import {
+  StarmapAiChatPanel,
+  useStarmapAiAvailability,
+} from "@/components/starmap/ai-chat-panel";
 import { Live2DCharacter } from "@/components/live2d-character";
 import { characterManager } from "@/lib/character-manager";
 import {
@@ -143,6 +147,14 @@ export default function StarMapPage() {
   // 퀴즈 스텝 id → 고른 보기. 첫 응답만 기록한다(되돌리기 없음).
   const [quizAnswers, setQuizAnswers] = useState<Record<string, number>>({});
   const [quizSummary, setQuizSummary] = useState<QuizSummary | null>(null);
+  // 별지도 AI 도우미 — 로그인 전에는 로그인 안내, 서버가 꺼 두었으면(또는 상태를 못 읽으면) 숨긴다.
+  const ai = useStarmapAiAvailability();
+  const [aiOpen, setAiOpen] = useState(false);
+  const aiVisible = ai.availability === "signed-out" || ai.availability === "enabled";
+  // 교육 패널과 같은 자리(데스크톱 오른쪽·모바일 하단 시트)를 쓰므로 교육 패널이 열리면 가린다.
+  const aiPanelOpen = aiOpen && aiVisible && !eduMode;
+  const sheetOpen = eduMode || aiPanelOpen;
+  const getControl = useCallback(() => controlRef.current, []);
 
   useEffect(() => {
     setNarrationMuted(!isNarrationEnabled());
@@ -457,7 +469,7 @@ export default function StarMapPage() {
   // 모바일 하단은 NavBar(약 4.25rem, fixed z-50) 위에 별지도 하단 툴바(3rem)가 오도록 iframe 높이를 줄인다.
   // 캐릭터는 탐색 중엔 툴바 위, 교육 패널(하단 시트 50vh)이 열리면 시트 위에서 작게(전신 유지) 보이고,
   // 말풍선은 캐릭터 머리 위에 둔다. 데스크톱(md+)은 기존 그대로.
-  const bubbleMobileBottom = eduMode
+  const bubbleMobileBottom = sheetOpen
     ? characterPosition === "hidden"
       ? "bottom-[calc(50vh+4.75rem)]"
       : "bottom-[calc(50vh+12.5rem)]"
@@ -471,8 +483,8 @@ export default function StarMapPage() {
     setQuizAnswers((prev) => (quizId in prev ? prev : { ...prev, [quizId]: choice }));
   }, []);
 
-  const charVertical = eduMode
-    ? "bottom-[calc(50vh+4.25rem)] scale-[0.73] md:bottom-0 md:scale-100" // 시트 위에서 작게, 데스크톱은 유지
+  const charVertical = sheetOpen
+    ?"bottom-[calc(50vh+4.25rem)] scale-[0.73] md:bottom-0 md:scale-100" // 시트 위에서 작게, 데스크톱은 유지
     : "bottom-[7.5rem] md:bottom-0";
 
   return (
@@ -483,7 +495,7 @@ export default function StarMapPage() {
         ref={iframeRef}
         src="/stellarium/index.html"
         className={`absolute left-0 top-0 h-[calc(100%-4.25rem)] border-0 transition-[width] duration-300 md:h-full ${
-          eduMode ? "w-full md:w-[calc(100%-320px)]" : "w-full"
+          sheetOpen ? "w-full md:w-[calc(100%-320px)]" : "w-full"
         }`}
         allow="gyroscope; accelerometer"
         title="Stellarium 별지도"
@@ -507,7 +519,7 @@ export default function StarMapPage() {
       {quizStep && (
         <div
           className={`fixed top-16 z-50 flex justify-center ${
-            eduMode ? "inset-x-0 md:right-80" : "inset-x-0"
+            sheetOpen ? "inset-x-0 md:right-80" : "inset-x-0"
           }`}
         >
           <QuizCard
@@ -542,15 +554,34 @@ export default function StarMapPage() {
         />
       )}
 
-      {/* 교육 모드 토글 — 모바일에서는 별지도 하단 툴바 위, 하단 시트가 열리면 시트 위로 올린다 */}
-      <button
-        className={`fixed left-4 z-50 rounded-full bg-indigo-600/90 px-4 py-2 text-sm text-white shadow-lg backdrop-blur-sm transition-colors hover:bg-indigo-500 ${
-          eduMode ? "bottom-[calc(50vh+5rem)] md:bottom-4" : "bottom-[7.75rem] md:bottom-4"
+      {/* 교육 모드·AI 도우미 토글 — 모바일에서는 별지도 하단 툴바 위, 하단 시트가 열리면 시트 위로 올린다 */}
+      <div
+        className={`fixed left-4 z-50 flex gap-2 ${
+          sheetOpen ? "bottom-[calc(50vh+5rem)] md:bottom-4" : "bottom-[7.75rem] md:bottom-4"
         }`}
-        onClick={() => setEduMode((v) => !v)}
       >
-        {eduMode ? "✕ 교육 모드 닫기" : "★ 교육 모드"}
-      </button>
+        <button
+          className="rounded-full bg-indigo-600/90 px-4 py-2 text-sm text-white shadow-lg backdrop-blur-sm transition-colors hover:bg-indigo-500"
+          onClick={() => {
+            setEduMode((v) => !v);
+            setAiOpen(false);
+          }}
+        >
+          {eduMode ? "✕ 교육 모드 닫기" : "★ 교육 모드"}
+        </button>
+        {aiVisible && (
+          <button
+            aria-expanded={aiPanelOpen}
+            className="rounded-full border border-white/20 bg-black/70 px-4 py-2 text-sm text-white shadow-lg backdrop-blur-sm transition-colors hover:bg-white/15"
+            onClick={() => {
+              setAiOpen(!aiPanelOpen);
+              setEduMode(false);
+            }}
+          >
+            {aiPanelOpen ? "✕ AI 닫기" : "✦ AI 질문"}
+          </button>
+        )}
+      </div>
 
       {/* 선택된 별 배지 */}
       {selectedStar && (
@@ -584,6 +615,21 @@ export default function StarMapPage() {
             {loadingProgram ? "교육 프로그램 로딩 중..." : "별지도 초기화 중..."}
           </span>
         </div>
+      )}
+
+      {/* AI 도우미 패널 — 닫아도 대화가 남도록 마운트한 채 숨긴다. 실패해도 별지도는 그대로 동작한다 */}
+      {aiVisible && (
+        <StarmapAiChatPanel
+          open={aiPanelOpen}
+          onClose={() => setAiOpen(false)}
+          availability={ai.availability}
+          remainingToday={ai.remainingToday}
+          onRemainingChange={ai.setRemainingToday}
+          stelReady={stelReady}
+          programActive={activeProgram !== null}
+          getControl={getControl}
+          onClearOverlays={clearAllOverlays}
+        />
       )}
 
       {/* 교육 패널 */}
