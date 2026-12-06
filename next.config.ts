@@ -54,6 +54,12 @@ const nextConfig: NextConfig = {
         destination: "https://byeoldori.com/:path*",
         permanent: true,
       },
+      // 교육 글의 예전 주소(/community/education/{id})는 대표 주소(program)로 영구 이동한다.
+      {
+        source: "/community/education/:id(\\d+)",
+        destination: "/community/program/:id",
+        permanent: true,
+      },
     ];
   },
   async headers() {
