@@ -195,10 +195,35 @@ function cleanRemaining(v: unknown): number | null {
   return typeof v === "number" && Number.isFinite(v) && v >= 0 ? Math.floor(v) : null;
 }
 
-/** 상태 응답을 검사한다. 모양이 다르면 꺼진 것으로 본다. */
-export function parseStatus(raw: unknown): StarmapAiStatus {
-  if (!isRecord(raw)) return { enabled: false, remainingToday: null };
-  return { enabled: raw.enabled === true, remainingToday: cleanRemaining(raw.remainingToday) };
+/**
+ * 상태 응답을 검사한다. enabled 가 참·거짓으로 오지 않으면(빈 응답·모양 오류) null —
+ * 꺼진 것으로 보지 않고 다시 시도할 수 있는 오류로 다룬다.
+ */
+export function parseStatus(raw: unknown): StarmapAiStatus | null {
+  if (!isRecord(raw) || typeof raw.enabled !== "boolean") return null;
+  return { enabled: raw.enabled, remainingToday: cleanRemaining(raw.remainingToday) };
+}
+
+/** 로그인이 풀렸다는 응답(401)인지. 다른 탭에서 로그아웃한 경우도 여기로 온다. */
+export function isUnauthorized(e: unknown): boolean {
+  return typeof e === "object" && e !== null && (e as { status?: unknown }).status === 401;
+}
+
+const KST_OFFSET_MS = 9 * 60 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
+export const QUOTA_RESET_SLACK_MS = 60_000;
+
+/**
+ * 다음 한국 시각 자정(일일 한도가 다시 채워지는 때) + 여유 시간까지 남은 밀리초.
+ * 한국은 서머타임이 없어 UTC+9 고정으로 계산한다.
+ */
+export function msUntilNextKstMidnight(
+  now: number,
+  slackMs: number = QUOTA_RESET_SLACK_MS,
+): number {
+  const kstNow = now + KST_OFFSET_MS;
+  const nextKstMidnight = Math.floor(kstNow / DAY_MS) * DAY_MS + DAY_MS;
+  return nextKstMidnight - kstNow + slackMs;
 }
 
 /** 마지막 6개 대화만 남기고 각 글을 1000자 이내로 자른다. 빈 글·잘못된 역할은 뺀다. */

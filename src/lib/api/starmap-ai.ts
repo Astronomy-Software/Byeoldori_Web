@@ -18,8 +18,11 @@ export class StarmapAiResponseError extends Error {
 }
 
 // GET /ai/starmap/status → { enabled, remainingToday }
+// 응답 모양이 다르면(빈 응답 포함) 오류로 던진다 — 화면은 '다시 시도'로 다룬다(꺼짐으로 보지 않음).
 export async function getStarmapAiStatus(signal?: AbortSignal): Promise<StarmapAiStatus> {
-  return parseStatus(await apiFetch<unknown>("/ai/starmap/status", { signal }));
+  const parsed = parseStatus(await apiFetch<unknown>("/ai/starmap/status", { signal }));
+  if (!parsed) throw new StarmapAiResponseError();
+  return parsed;
 }
 
 // POST /ai/starmap/chat → { answer, steps }

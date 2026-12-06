@@ -17,6 +17,8 @@ import {
   remainingAfterAnswer,
   parseChatResponse,
   parseStatus,
+  isUnauthorized,
+  msUntilNextKstMidnight,
   runStepsInOrder,
   sanitizeAiSteps,
   speechRecognitionCtor,
@@ -144,20 +146,38 @@ test("parseChatResponse: 답변이 글자가 아니면 null, 스텝은 걸러 �
   assert.equal(parseChatResponse({ answer: "가".repeat(5000) })?.answer.length, 4000);
 });
 
-test("parseStatus: 모양이 다르면 꺼진 것으로 본다", () => {
+test("parseStatus: 명시적인 enabled 만 받고, 모양이 다르면 null(다시 시도할 오류)", () => {
   assert.deepEqual(parseStatus({ enabled: true, remainingToday: 7 }), {
     enabled: true,
     remainingToday: 7,
   });
-  assert.deepEqual(parseStatus({ enabled: true, remainingToday: null }), {
+  assert.deepEqual(parseStatus({ enabled: false }), { enabled: false, remainingToday: null });
+  assert.deepEqual(parseStatus({ enabled: true, remainingToday: -1 }), {
     enabled: true,
     remainingToday: null,
   });
-  assert.deepEqual(parseStatus({ enabled: "true", remainingToday: -1 }), {
-    enabled: false,
-    remainingToday: null,
-  });
-  assert.deepEqual(parseStatus("<html>"), { enabled: false, remainingToday: null });
+  assert.equal(parseStatus({ enabled: "true", remainingToday: 3 }), null);
+  assert.equal(parseStatus({}), null);
+  assert.equal(parseStatus(undefined), null);
+  assert.equal(parseStatus(""), null);
+  assert.equal(parseStatus("<html>"), null);
+});
+
+test("isUnauthorized: 401만 참", () => {
+  assert.equal(isUnauthorized({ status: 401, body: "Session expired" }), true);
+  assert.equal(isUnauthorized({ status: 403 }), false);
+  assert.equal(isUnauthorized(new TypeError("Failed to fetch")), false);
+  assert.equal(isUnauthorized(null), false);
+});
+
+test("msUntilNextKstMidnight: 다음 한국 자정 + 여유까지 남은 시간", () => {
+  const H = 3_600_000;
+  // 2026-12-06T14:59:00Z = 한국 23:59 → 1분 뒤 자정, 여유 1분 → 2분
+  assert.equal(msUntilNextKstMidnight(Date.parse("2026-12-06T14:59:00Z")), 2 * 60_000);
+  // 한국 자정 정각(UTC 15:00)이면 하루 뒤 자정
+  assert.equal(msUntilNextKstMidnight(Date.parse("2026-12-06T15:00:00Z"), 0), 24 * H);
+  // UTC 날짜가 다른 한국 오전(UTC 전날 23:30 = 한국 08:30) → 15.5시간
+  assert.equal(msUntilNextKstMidnight(Date.parse("2026-12-06T23:30:00Z"), 0), 15.5 * H);
 });
 
 test("trimHistory: 마지막 6개만, 각 1000자 이내, 빈 글·이상한 역할 제외", () => {

@@ -7,6 +7,7 @@ import { executeStep } from "@/lib/education-engine";
 import type { StellariumControl } from "@/lib/stellarium-control";
 import { getStarmapAiStatus, sendStarmapAiChat } from "@/lib/api/starmap-ai";
 import { rememberReturnPath } from "@/lib/auth/post-login";
+import { getAccessToken, notifySessionExpired } from "@/lib/auth/token";
 import { cancelNarration, speakText, warmupVoices } from "@/lib/narration";
 import { useAuthStore } from "@/stores/auth-store";
 import {
@@ -16,6 +17,8 @@ import {
   clampMessage,
   completedTurns,
   isDailyLimitError,
+  isUnauthorized,
+  msUntilNextKstMidnight,
   remainingAfterAnswer,
   runStepsInOrder,
   shouldRecheckStatus,
@@ -38,6 +41,8 @@ export type AiAvailability =
   | "disabled"; // 서버가 꺼 둠
 
 const STARMAP_PATH = "/starmap";
+// 교육 프로그램이 별지도를 넘겨받아 질문 요청을 끊을 때의 abort 사유
+const EDUCATION_TAKEOVER = "education-takeover";
 const READ_ALOUD_KEY = "byeoldori_starmap_ai_read_aloud";
 const SUGGESTIONS = ["오리온자리 설명해줘", "북두칠성은 어디에 있어?", "카시오페이아자리 보여줘"];
 
@@ -80,6 +85,11 @@ export function useStarmapAiAvailability(panelOpen: boolean) {
       })
       .catch((e) => {
         if (controller.signal.aborted) return;
+        // 다른 탭에서 로그아웃했거나 세션이 끝났다 — 이 탭도 로그아웃 상태로 내린다.
+        if (isUnauthorized(e)) {
+          notifySessionExpired();
+          return;
+        }
         console.warn("[StarMap AI] 상태 조회 실패:", e);
         const kind = statusFailureKind(e);
         setStatus((prev) =>
@@ -125,6 +135,24 @@ export function useStarmapAiAvailability(panelOpen: boolean) {
       document.removeEventListener("visibilitychange", recheck);
     };
   }, [signedIn, panelOpen, checkStatus]);
+
+  // 다른 탭에서 로그아웃해 공유 토큰이 지워지면 이 탭도 바로 로그인 안내로 바꾼다(대화도 지워진다).
+  useEffect(() => {
+    if (!signedIn) return;
+    const onStorage = () => {
+      if (!getAccessToken()) notifySessionExpired();
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, [signedIn]);
+
+  // 오늘 횟수를 다 썼으면 다음 한국 자정 직후에 한 번 다시 확인한다(창을 켜 둔 채 날이 바뀌는 경우).
+  const quotaExhausted = status.kind === "ready" && status.enabled && status.remainingToday === 0;
+  useEffect(() => {
+    if (!signedIn || !quotaExhausted) return;
+    const timer = setTimeout(checkStatus, msUntilNextKstMidnight(Date.now()));
+    return () => clearTimeout(timer);
+  }, [signedIn, quotaExhausted, checkStatus]);
 
   const retry = useCallback(() => {
     setChecking(true);
@@ -334,6 +362,7 @@ function AiChat({
   const requestRef = useRef<AbortController | null>(null); // 진행 중인 질문 요청
   const runRef = useRef<AbortController | null>(null); // 진행 중인 별지도 스텝 실행
   const utteranceRef = useRef<SpeechSynthesisUtterance | null>(null); // AI 가 읽고 있는 발화
+  const aiLockRef = useRef<number | null>(null); // AI 의 camera-move 가 잡은 카메라 추적 대상
   const recognitionRef = useRef<RecognitionLike | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const openRef = useRef(open);
@@ -358,24 +387,37 @@ function AiChat({
     cancelNarration();
   }, []);
 
-  /** 진행 중인 스텝 실행을 멈추고, 엔진에 넘긴 카메라 이동도 그 자리에서 세운다. */
+  /**
+   * AI 가 잡아 둔 카메라 추적(lock)을 푼다. 실행이 끝난 뒤에도 카메라는 그 대상을 계속 따라가므로
+   * 기록을 남겨 두었다가, 아직 그 대상을 따라가고 있을 때만 푼다(다른 사람이 잡은 lock 은 그대로).
+   */
+  const releaseAiCamera = useCallback(() => {
+    const lockId = aiLockRef.current;
+    aiLockRef.current = null;
+    if (lockId !== null) getControl()?.releaseLockIf(lockId);
+  }, [getControl]);
+
+  /** 진행 중인 스텝 실행을 멈춘다. 실행 중이었다면 AI 가 시작한 카메라 이동도 그 자리에서 세운다. */
   const cancelRun = useCallback(() => {
     const run = runRef.current;
     if (!run) return;
     runRef.current = null;
     run.abort();
-    getControl()?.stopCameraMotion();
-  }, [getControl]);
+    releaseAiCamera();
+  }, [releaseAiCamera]);
 
   // 교육 프로그램이 시작되면 페이지가 이 함수를 (오버레이를 지우기 전에) 동기로 부른다.
+  // 기다리던 질문도 끊는다 — 교육이 끝난 뒤 늦게 온 답이 별지도를 움직이거나 말하지 않게.
   useEffect(() => {
     const takeOver = () => {
+      requestRef.current?.abort(EDUCATION_TAKEOVER);
       cancelRun();
+      releaseAiCamera();
       cancelAiSpeech();
     };
     registerCancel(takeOver);
     return () => registerCancel(null);
-  }, [registerCancel, cancelRun, cancelAiSpeech]);
+  }, [registerCancel, cancelRun, releaseAiCamera, cancelAiSpeech]);
 
   // 패널을 닫으면 듣기와 읽기를 멈춘다(별지도 스텝은 계속 — 닫고 하늘을 보는 경우).
   useEffect(() => {
@@ -392,10 +434,11 @@ function AiChat({
       requestRef.current?.abort();
       requestRef.current = null;
       cancelRun();
+      releaseAiCamera();
       cancelAiSpeech();
       recognitionRef.current?.abort();
     },
-    [cancelRun, cancelAiSpeech],
+    [cancelRun, releaseAiCamera, cancelAiSpeech],
   );
 
   useEffect(() => {
@@ -455,8 +498,9 @@ function AiChat({
         if (signal.aborted) return;
         await runStepsInOrder(
           steps,
-          (step) =>
-            executeStep(step, control, {
+          (step) => {
+            const lockBefore = control.currentLockId();
+            const done = executeStep(step, control, {
               // 허용한 스텝에는 글·이미지가 없다. 답변은 채팅창에만 보인다.
               onText: () => {},
               onImage: () => {},
@@ -469,7 +513,13 @@ function AiChat({
                 warnings++;
                 console.warn("[StarMap AI]", message);
               },
-            }),
+            });
+            // camera-move 는 executeStep 이 처음 기다리기 전에 lock 을 잡는다. 이 스텝이 새로 잡은
+            // lock 만 AI 몫으로 기록한다(실행이 끝나도 남겨 두어 교육 시작 때 풀 수 있게).
+            const lockAfter = control.currentLockId();
+            if (lockAfter !== null && lockAfter !== lockBefore) aiLockRef.current = lockAfter;
+            return done;
+          },
           signal,
           (e) => console.error("[StarMap AI] 스텝 실행 실패:", e),
         );
@@ -504,16 +554,29 @@ function AiChat({
       try {
         answer = await sendStarmapAiChat(body, controller.signal);
       } catch (e) {
-        if (controller.signal.aborted) return;
+        if (controller.signal.aborted) {
+          if (controller.signal.reason === EDUCATION_TAKEOVER) {
+            addMessage({
+              role: "error",
+              text: "교육 프로그램이 시작되어 질문을 멈췄어요. 다시 물어봐 주세요.",
+            });
+          }
+          return;
+        }
+        // 세션이 끝났다(다른 탭 로그아웃 포함) — 로그인 안내로 바뀌며 대화가 지워진다.
+        if (isUnauthorized(e)) {
+          notifySessionExpired();
+          return;
+        }
         if (isDailyLimitError(e)) onRemainingChange(0);
         else console.warn("[StarMap AI] 질문 실패:", e);
         addMessage({ role: "error", text: aiErrorMessage(e) });
         return;
       } finally {
         if (requestRef.current === controller) requestRef.current = null;
-        if (!controller.signal.aborted) setSending(false);
+        setSending(false); // 내려간 뒤라면 아무 일도 하지 않는다
       }
-      // 기다리는 사이 세션이 끝났거나 화면을 떠났으면 결과를 버린다.
+      // 기다리는 사이 교육이 시작됐거나 세션이 끝났거나 화면을 떠났으면(요청이 끊겼으면) 결과를 버린다.
       if (controller.signal.aborted) return;
 
       const id = addMessage({ role: "assistant", text: answer.answer });

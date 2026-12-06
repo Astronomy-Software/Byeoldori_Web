@@ -148,6 +148,26 @@ export class StellariumControl {
     }
   }
 
+  /** 지금 카메라가 따라가는(lock) 대상의 엔진 식별값(객체 포인터). 없으면 null. */
+  currentLockId(): number | null {
+    try {
+      const v = this.api?.stel.core.lock?.v;
+      return typeof v === "number" && v !== 0 ? v : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * 카메라가 아직 그 대상을 따라가고 있을 때만 이동을 멈추고 잠금을 푼다.
+   * 그 사이 사용자나 교육 프로그램이 다른 대상을 잡았으면 건드리지 않는다.
+   */
+  releaseLockIf(lockId: number): boolean {
+    if (this.currentLockId() !== lockId) return false;
+    this.stopCameraMotion();
+    return true;
+  }
+
   /**
    * 진행 중인 카메라 이동(pointAndLock 애니메이션)을 지금 화면 방향에서 멈추고 대상 잠금을 푼다.
    * 엔진의 lookAt(방향, 0)은 진행 중 애니메이션을 지우고 즉시 그 방향을 본다(core_lookat).
