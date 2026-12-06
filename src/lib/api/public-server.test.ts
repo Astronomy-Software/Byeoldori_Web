@@ -227,3 +227,20 @@ test("getPublicSiteResult: data 가 없거나 관측지 모양이 아닌 200 은
     assert.deepEqual(await getPublicSiteResult(1), { kind: "error" });
   }
 });
+
+test("getPublicPostResult: found / 404 not-found / 오류·글 모양이 아닌 200 은 error", async () => {
+  const { getPublicPostResult } = await import("./public-server.ts");
+  const post = { id: 3, type: "FREE", title: "제목", content: "x" };
+  mockFetch(() => json({ success: true, data: post }));
+  assert.deepEqual(await getPublicPostResult(3), { kind: "found", post });
+  mockFetch(() => json({}, 404));
+  assert.deepEqual(await getPublicPostResult(3), { kind: "not-found" });
+  mockFetch(() => json({}, 500));
+  assert.deepEqual(await getPublicPostResult(3), { kind: "error" });
+  mockFetch(() => { throw new TypeError("network"); });
+  assert.deepEqual(await getPublicPostResult(3), { kind: "error" });
+  for (const body of [{ data: {} }, { data: { id: "3", type: "FREE", title: "t" } }, { data: { id: 3, type: "FREE" } }, { data: { id: 3, title: "t" } }]) {
+    mockFetch(() => json(body));
+    assert.deepEqual(await getPublicPostResult(3), { kind: "error" });
+  }
+});

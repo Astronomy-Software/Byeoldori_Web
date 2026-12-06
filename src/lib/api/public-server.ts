@@ -143,6 +143,30 @@ export async function getPublicPost(
   return (await fetchPublic(`community/posts/${id}`)) as PostDetailResponse | null;
 }
 
+function looksLikePost(v: unknown): v is PostDetailResponse {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return false;
+  const o = v as Record<string, unknown>;
+  return (
+    typeof o.id === "number" && Number.isFinite(o.id) &&
+    typeof o.title === "string" &&
+    typeof o.type === "string"
+  );
+}
+
+export type PublicPostResult =
+  | { kind: "found"; post: PostDetailResponse }
+  | { kind: "not-found" }
+  | { kind: "error" };
+
+export async function getPublicPostResult(id: number): Promise<PublicPostResult> {
+  const r = await fetchPublicResult(`community/posts/${id}`);
+  if (r.kind === "ok") {
+    if (!looksLikePost(r.data)) return { kind: "error" };
+    return { kind: "found", post: r.data };
+  }
+  return r;
+}
+
 export async function listPublicPostIds(
   type: "REVIEW" | "FREE" | "EDUCATION",
   maxPages: number,
