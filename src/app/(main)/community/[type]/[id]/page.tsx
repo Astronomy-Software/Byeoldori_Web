@@ -4,7 +4,7 @@ import { getPublicPostResult, type PublicPostResult } from "@/lib/api/public-ser
 import { pageMetadata, siteUrl } from "@/lib/seo";
 import { jsonLdScript, postJsonLd } from "@/lib/seo/jsonld";
 import { parseSiteId } from "@/lib/observatory/site-load";
-import { decidePostRoute } from "@/lib/community/post-route";
+import { canonicalPostPath, decidePostRoute } from "@/lib/community/post-route";
 import { descriptionFromContent } from "@/lib/community/plain-text";
 import PostDetailClient from "./post-detail-client";
 
@@ -22,18 +22,19 @@ async function load(raw: string): Promise<PublicPostResult | null> {
 }
 
 const ROBOTS = { index: true, follow: true } as const;
+const NO_INDEX = { index: false, follow: false } as const;
 const GENERIC_DESCRIPTION = "별도리 커뮤니티의 별 관측 이야기를 확인하세요.";
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { type, id: raw } = await params;
   const decision = decidePostRoute(type, raw, await load(raw));
-  if (decision.kind === "not-found") return { robots: ROBOTS };
-  const path = `/community/${type}/${raw}` as const;
+  if (decision.kind === "not-found") return { robots: NO_INDEX };
+  const path = canonicalPostPath(type, raw);
   const post = decision.post;
   if (!post) {
     return {
       ...pageMetadata({ title: "커뮤니티 글", description: GENERIC_DESCRIPTION, path }),
-      robots: ROBOTS,
+      robots: decision.indexable ? ROBOTS : NO_INDEX,
     };
   }
   return {
@@ -57,7 +58,7 @@ export default async function PostDetailPage({ params }: Props) {
         <script
           type="application/ld+json"
           dangerouslySetInnerHTML={{
-            __html: jsonLdScript(postJsonLd(post, `${siteUrl}/community/${type}/${raw}`)),
+            __html: jsonLdScript(postJsonLd(post, `${siteUrl}${canonicalPostPath(type, raw)}`)),
           }}
         />
       )}
