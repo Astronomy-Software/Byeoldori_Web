@@ -9,6 +9,7 @@ test("isPublicPath: 공개 경로", () => {
     "/community",
     "/community/free/5",
     "/community/program/5",
+    "/community/review/7",
     "/community/free/5/",
     "/community/free/5?x=1",
     "/observatory/12/",
@@ -20,6 +21,9 @@ test("isPublicPath: 공개 경로", () => {
 
 test("isPublicPath: 비공개 경로", () => {
   for (const p of [
+    "/community/home/free",
+    "/community/free/abc",
+    "/community/x/5",
     "/community/free/new",
     "/community/free/new/",
     "/community/free/5/edit",
