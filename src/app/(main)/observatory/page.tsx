@@ -24,11 +24,12 @@ export default async function ObservatoryPage() {
     <>
       <ObservatoryListClient />
       {sites.length > 0 && (
-        <nav aria-label="관측지 목록" className="sr-only">
-          <ul>
+        <nav aria-label="관측지 목록" className="mx-auto max-w-5xl px-4 py-6 text-sm">
+          <h2 className="mb-2 font-semibold">관측지 목록</h2>
+          <ul className="flex flex-wrap gap-x-4 gap-y-1">
             {sites.map((s) => (
               <li key={s.id}>
-                <Link href={`/observatory/${s.id}`}>{s.name}</Link>
+                <Link href={`/observatory/${s.id}`} className="underline-offset-2 hover:underline focus-visible:underline focus-visible:outline-2 focus-visible:outline-offset-2">{s.name}</Link>
               </li>
             ))}
           </ul>

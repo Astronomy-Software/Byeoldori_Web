@@ -34,7 +34,13 @@ function unwrap(body: unknown): unknown {
   return body;
 }
 
-async function fetchPublic(path: string): Promise<unknown | null> {
+type FetchResult =
+  | { kind: "ok"; data: unknown }
+  | { kind: "not-found" }
+  | { kind: "error" };
+
+// 404(확정된 '없음')와 그 밖의 실패(5xx·타임아웃·네트워크 오류)를 구분한다.
+async function fetchPublicResult(path: string): Promise<FetchResult> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), publicFetchSettings.timeoutMs);
   try {
@@ -42,14 +48,20 @@ async function fetchPublic(path: string): Promise<unknown | null> {
       signal: controller.signal,
       next: { revalidate: REVALIDATE_SECONDS },
     } as RequestInit);
-    if (!res.ok) return null;
+    if (res.status === 404) return { kind: "not-found" };
+    if (!res.ok) return { kind: "error" };
     const data = unwrap(await res.json());
-    return data ?? null;
+    return data == null ? { kind: "not-found" } : { kind: "ok", data };
   } catch {
-    return null;
+    return { kind: "error" };
   } finally {
     clearTimeout(timer);
   }
+}
+
+async function fetchPublic(path: string): Promise<unknown | null> {
+  const r = await fetchPublicResult(path);
+  return r.kind === "ok" ? r.data : null;
 }
 
 interface PageBody<T> {
@@ -89,6 +101,17 @@ export async function getPublicSite(
   id: number,
 ): Promise<ObservationSiteDetail | null> {
   return (await fetchPublic(`observationsites/${id}`)) as ObservationSiteDetail | null;
+}
+
+export type PublicSiteResult =
+  | { kind: "found"; site: ObservationSiteDetail }
+  | { kind: "not-found" }
+  | { kind: "error" };
+
+export async function getPublicSiteResult(id: number): Promise<PublicSiteResult> {
+  const r = await fetchPublicResult(`observationsites/${id}`);
+  if (r.kind === "ok") return { kind: "found", site: r.data as ObservationSiteDetail };
+  return r;
 }
 
 export async function getPublicSites(): Promise<ObservationSite[]> {

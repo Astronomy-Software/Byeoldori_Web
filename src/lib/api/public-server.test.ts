@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   publicApiOrigin,
   getPublicSite,
+  getPublicSiteResult,
   getPublicSites,
   getPublicPost,
   listPublicPostIds,
@@ -187,4 +188,26 @@ test("listPublicPostIds: 호출자 상한이 1000쪽을 넘어도 잘리지 않�
   const out = await listPublicPostIds("FREE", 1005);
   assert.equal(out.length, 1005);
   assert.equal(calls.length, 1005);
+});
+
+test("getPublicSiteResult: 200 found, 404 not-found, 500·네트워크 오류·타임아웃 error", async () => {
+  const site = { id: 1, name: "a" };
+  mockFetch(() => json({ success: true, data: site }));
+  assert.deepEqual(await getPublicSiteResult(1), { kind: "found", site });
+  mockFetch(() => json({ message: "x" }, 404));
+  assert.deepEqual(await getPublicSiteResult(1), { kind: "not-found" });
+  mockFetch(() => json({}, 500));
+  assert.deepEqual(await getPublicSiteResult(1), { kind: "error" });
+  mockFetch(() => { throw new TypeError("network"); });
+  assert.deepEqual(await getPublicSiteResult(1), { kind: "error" });
+  const old = publicFetchSettings.timeoutMs;
+  publicFetchSettings.timeoutMs = 20;
+  try {
+    mockFetch((_u, init) => new Promise<Response>((_res, rej) => {
+      init?.signal?.addEventListener("abort", () => rej(new Error("aborted")));
+    }));
+    assert.deepEqual(await getPublicSiteResult(1), { kind: "error" });
+  } finally {
+    publicFetchSettings.timeoutMs = old;
+  }
 });

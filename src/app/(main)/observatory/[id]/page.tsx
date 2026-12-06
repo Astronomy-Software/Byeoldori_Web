@@ -1,23 +1,22 @@
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
-import { getPublicSite } from "@/lib/api/public-server";
+import { getPublicSiteResult, type PublicSiteResult } from "@/lib/api/public-server";
 import { pageMetadata, siteUrl } from "@/lib/seo";
 import { jsonLdScript, siteJsonLd } from "@/lib/seo/jsonld";
-import type { ObservationSiteDetail } from "@/types/api";
+import { parseSiteId } from "@/lib/observatory/site-load";
+import { decideSiteRoute } from "@/lib/observatory/site-route";
 import ObservatoryDetailClient from "./observatory-detail-client";
 
 type Props = { params: Promise<{ id: string }> };
 
-function parseId(raw: string): number | null {
-  return /^\d+$/.test(raw) ? Number(raw) : null;
-}
-
 // 서버 호출이 예외로 끝나도 렌더를 깨지 않는다(클라이언트가 마운트 후 다시 받는다).
-async function loadSite(id: number): Promise<{ site: ObservationSiteDetail | null; failed: boolean }> {
+async function load(raw: string): Promise<PublicSiteResult | null> {
+  const id = parseSiteId(raw);
+  if (id === null) return null;
   try {
-    return { site: await getPublicSite(id), failed: false };
+    return await getPublicSiteResult(id);
   } catch {
-    return { site: null, failed: true };
+    return null;
   }
 }
 
@@ -25,10 +24,10 @@ const ROBOTS = { index: true, follow: true } as const;
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { id: raw } = await params;
-  const id = parseId(raw);
+  const decision = decideSiteRoute(raw, await load(raw));
   const path = `/observatory/${raw}` as const;
-  if (id === null) return { robots: ROBOTS };
-  const { site } = await loadSite(id);
+  if (decision.kind === "not-found") return { robots: ROBOTS };
+  const site = decision.site;
   if (!site) {
     return {
       ...pageMetadata({
@@ -48,17 +47,16 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 
 export default async function ObservatoryDetailPage({ params }: Props) {
   const { id: raw } = await params;
-  const id = parseId(raw);
-  if (id === null) notFound();
-  const { site, failed } = await loadSite(id);
-  if (!site && !failed) notFound();
+  const decision = decideSiteRoute(raw, await load(raw));
+  if (decision.kind === "not-found") notFound();
+  const site = decision.site;
   return (
     <>
       {site && (
         <script
           type="application/ld+json"
           dangerouslySetInnerHTML={{
-            __html: jsonLdScript(siteJsonLd(site, `${siteUrl}/observatory/${id}`)),
+            __html: jsonLdScript(siteJsonLd(site, `${siteUrl}/observatory/${raw}`)),
           }}
         />
       )}
