@@ -366,6 +366,10 @@ function NewPostInner() {
           )}
         </div>
 
+        <p className="text-xs text-text-tertiary">
+          작성한 글과 닉네임은 누구나 볼 수 있습니다.
+        </p>
+
         <Button
           type="submit"
           className="glow-primary w-full bg-interactive-primary text-white hover:bg-interactive-primary/90"

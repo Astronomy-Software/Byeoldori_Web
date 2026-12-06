@@ -34,6 +34,9 @@ export default function PrivacyPage() {
           </li>
         </ul>
         <p className="text-muted-foreground">
+          커뮤니티에 올린 글·댓글·사진과 닉네임은 로그인하지 않은 사람도 볼 수 있습니다.
+        </p>
+        <p className="text-muted-foreground">
           웹사이트 방문 통계: 웹사이트를 개선하기 위해 Cloudflare Web Analytics 로 방문한 페이지 주소,
           유입 경로(참조 페이지), 브라우저·기기 종류, 국가, 페이지 로딩 성능을 집계합니다. 쿠키나 브라우저
           저장소를 쓰지 않고, 주소의 검색어(쿼리 문자열)와 개인을 알아볼 수 있는 정보는 수집하지 않으며,
@@ -108,7 +111,7 @@ export default function PrivacyPage() {
         </ul>
       </section>
 
-      <p className="text-xs text-muted-foreground">시행일: 2026년 12월 3일 (이전: 2026년 11월 6일, 2026년 5월 1일)</p>
+      <p className="text-xs text-muted-foreground">시행일: 2026년 12월 7일 (이전: 2026년 12월 3일, 2026년 11월 6일, 2026년 5월 1일)</p>
     </article>
   );
 }

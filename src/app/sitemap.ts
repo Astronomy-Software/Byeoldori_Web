@@ -1,26 +1,20 @@
 import type { MetadataRoute } from "next";
-import { siteUrl } from "@/lib/seo";
+import { getPublicSites, listPublicPostIds } from "@/lib/api/public-server";
+import { buildSitemapEntries, type SitemapPosts } from "@/lib/seo/sitemap-entries";
 
+// OpenNext 의 증분 캐시는 읽기 전용이라 revalidate 가 저장되지 않고, 빌드 시점에 API 가 닫혀 있으면 상세 주소 없는 사이트맵이 굳는다. 요청마다 새로 만든다.
+export const dynamic = "force-dynamic";
 
-export default function sitemap(): MetadataRoute.Sitemap {
-  const lastModified = new Date();
+const MAX_POST_PAGES = 20;
+const FETCH_REVALIDATE = 0;
 
-  // 공개 경로만 포함 (인증 경로 제외)
-  const routes: {
-    path: string;
-    changeFrequency: MetadataRoute.Sitemap[number]["changeFrequency"];
-    priority: number;
-  }[] = [
-    { path: "/", changeFrequency: "weekly", priority: 1 },
-    { path: "/starmap", changeFrequency: "weekly", priority: 0.8 },
-    { path: "/privacy", changeFrequency: "yearly", priority: 0.3 },
-    { path: "/terms", changeFrequency: "yearly", priority: 0.3 },
-  ];
-
-  return routes.map((route) => ({
-    url: `${siteUrl}${route.path === "/" ? "" : route.path}`,
-    lastModified,
-    changeFrequency: route.changeFrequency,
-    priority: route.priority,
-  }));
+export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
+  const [sites, review, free, education] = await Promise.all([
+    getPublicSites(FETCH_REVALIDATE).catch(() => []),
+    listPublicPostIds("REVIEW", MAX_POST_PAGES, FETCH_REVALIDATE).catch(() => []),
+    listPublicPostIds("FREE", MAX_POST_PAGES, FETCH_REVALIDATE).catch(() => []),
+    listPublicPostIds("EDUCATION", MAX_POST_PAGES, FETCH_REVALIDATE).catch(() => []),
+  ]);
+  const posts: SitemapPosts = { REVIEW: review, FREE: free, EDUCATION: education };
+  return buildSitemapEntries(sites, posts, new Date());
 }
