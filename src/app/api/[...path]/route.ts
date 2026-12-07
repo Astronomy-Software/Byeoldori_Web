@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
 import { applyProxyClientIp } from "@/lib/api/proxy-client-ip";
+import { buildUpstreamUrl } from "@/lib/api/proxy-target";
 
 const BACKEND_URL =
   process.env.NEXT_PUBLIC_API_URL || "http://localhost:8080";
@@ -26,9 +27,15 @@ const RESPONSE_HEADER_ALLOWLIST = [
 
 async function handler(req: NextRequest) {
   const { pathname, search } = req.nextUrl;
-  // /api/auth/login → /auth/login
-  const backendPath = pathname.replace(/^\/api/, "");
-  const url = `${BACKEND_URL}${backendPath}${search}`;
+  // /api/auth/login → {BACKEND_URL}/auth/login (설정된 백엔드 밖으로 풀리는 경로는 400)
+  const upstream = buildUpstreamUrl(BACKEND_URL, pathname, search);
+  if (!upstream) {
+    return Response.json(
+      { success: false, message: "Invalid proxy path" },
+      { status: 400 },
+    );
+  }
+  const url = upstream.href;
 
   const headers = new Headers();
   // 필요한 헤더만 전달 (Origin, Host 등 제거)

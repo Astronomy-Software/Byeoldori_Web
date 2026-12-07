@@ -54,6 +54,11 @@ export interface CreateProgramRequest {
 
 export type UpdateProgramRequest = Partial<CreateProgramRequest>;
 
+// 프로그램 id 는 문자열(MongoDB)이라 경로 한 칸으로만 들어가도록 인코딩한다.
+export function programPath(id: string): string {
+  return `education/programs/${encodeURIComponent(id)}`;
+}
+
 // 기본: PUBLISHED 공개 목록. mine=내 전체 상태, pending=검수 큐(ADMIN).
 export function listPrograms(
   opts: { page?: number; size?: number; mine?: boolean; pending?: boolean } = {},
@@ -68,7 +73,7 @@ export function listPrograms(
 }
 
 export function getProgram(id: string): Promise<ProgramDetail> {
-  return apiFetch<ProgramDetail>(`education/programs/${id}`);
+  return apiFetch<ProgramDetail>(programPath(id));
 }
 
 export function createProgram(req: CreateProgramRequest): Promise<ProgramDetail> {
@@ -82,7 +87,7 @@ export function updateProgram(
   id: string,
   req: UpdateProgramRequest,
 ): Promise<ProgramDetail> {
-  return apiFetch<ProgramDetail>(`education/programs/${id}`, {
+  return apiFetch<ProgramDetail>(programPath(id), {
     method: "PATCH",
     body: JSON.stringify(req),
   });
@@ -90,14 +95,14 @@ export function updateProgram(
 
 // DRAFT → PREVIEW (검수 요청, 작성자)
 export function submitProgram(id: string): Promise<ProgramDetail> {
-  return apiFetch<ProgramDetail>(`education/programs/${id}/submit`, {
+  return apiFetch<ProgramDetail>(`${programPath(id)}/submit`, {
     method: "POST",
   });
 }
 
 // PREVIEW → PUBLISHED (moderation ON이면 ADMIN만)
 export function publishProgram(id: string): Promise<ProgramDetail> {
-  return apiFetch<ProgramDetail>(`education/programs/${id}/publish`, {
+  return apiFetch<ProgramDetail>(`${programPath(id)}/publish`, {
     method: "POST",
   });
 }
@@ -109,18 +114,18 @@ export function getProgramModeration(): Promise<{ required: boolean }> {
 
 // PREVIEW → DRAFT (ADMIN 반려). reason 은 작성자에게 보여줄 사유(선택)
 export function rejectProgram(id: string, reason?: string): Promise<ProgramDetail> {
-  return apiFetch<ProgramDetail>(`education/programs/${id}/reject`, {
+  return apiFetch<ProgramDetail>(`${programPath(id)}/reject`, {
     method: "POST",
     body: JSON.stringify({ reason: reason?.trim() || undefined }),
   });
 }
 
 export function deleteProgram(id: string): Promise<void> {
-  return apiFetch<void>(`education/programs/${id}`, { method: "DELETE" });
+  return apiFetch<void>(programPath(id), { method: "DELETE" });
 }
 
 export function incrementProgramView(id: string): Promise<void> {
-  return apiFetch<void>(`education/programs/${id}/view`, { method: "POST" });
+  return apiFetch<void>(`${programPath(id)}/view`, { method: "POST" });
 }
 
 // ── 퀴즈 ────────────────────────────────────────────────
@@ -169,14 +174,14 @@ export function submitQuizAttempt(
   programId: string,
   answers: QuizAnswerInput[],
 ): Promise<QuizResult> {
-  return apiFetch<QuizResult>(`education/programs/${programId}/quiz-attempts`, {
+  return apiFetch<QuizResult>(`${programPath(programId)}/quiz-attempts`, {
     method: "POST",
     body: JSON.stringify({ answers }),
   });
 }
 
 export function getQuizStats(programId: string): Promise<QuizStats> {
-  return apiFetch<QuizStats>(`education/programs/${programId}/quiz-stats`);
+  return apiFetch<QuizStats>(`${programPath(programId)}/quiz-stats`);
 }
 
 export function listMyQuizAttempts(page = 0, size = 20): Promise<Page<MyQuizAttempt>> {

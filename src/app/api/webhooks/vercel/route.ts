@@ -1,5 +1,5 @@
-import { createHmac, timingSafeEqual } from "node:crypto";
 import type { NextRequest } from "next/server";
+import { verifyVercelSignature } from "@/lib/webhooks/vercel-signature";
 
 // Edge 불가 (node:crypto 사용). 기본 Node.js 런타임에서 실행.
 export const runtime = "nodejs";
@@ -56,7 +56,7 @@ export async function POST(req: NextRequest) {
   const body = await req.text();
   const signature = req.headers.get("x-vercel-signature");
 
-  if (!signature || !verifySignature(body, signature, secret)) {
+  if (!signature || !verifyVercelSignature(body, signature, secret)) {
     return new Response("Invalid signature", { status: 401 });
   }
 
@@ -84,14 +84,6 @@ export async function POST(req: NextRequest) {
   }
 
   return new Response("ok", { status: 200 });
-}
-
-function verifySignature(body: string, signature: string, secret: string): boolean {
-  const expected = createHmac("sha1", secret).update(body).digest("hex");
-  const a = Buffer.from(signature);
-  const b = Buffer.from(expected);
-  if (a.length !== b.length) return false;
-  return timingSafeEqual(a, b);
 }
 
 function buildEmbed(event: VercelWebhookEvent): DiscordEmbed | null {
