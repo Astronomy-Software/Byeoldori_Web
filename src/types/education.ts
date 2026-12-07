@@ -48,11 +48,11 @@ export interface EduStep {
     | "sky-image"
     | "quiz";
 
-  // camera-move
+  // camera-move (fov 를 함께 주면 이동하면서 그 시야 폭(度)으로 확대·축소)
   target?: string;
   duration?: number;
 
-  // look-at (감독모드에서 캡처한 임의 시점. 度 단위)
+  // look-at (감독모드에서 캡처한 임의 시점. 度 단위. az 는 북 0·동 90·남 180·서 270)
   az?: number;
   alt?: number;
   fov?: number;
@@ -77,7 +77,7 @@ export interface EduStep {
   imageWidth?: string;
   imageDuration?: number;
 
-  // set-time (ISO 문자열 또는 "sunset"/"night" 등 프리셋. speed=시간흐름 배속)
+  // set-time (시간대가 붙은 ISO 문자열 또는 프리셋 "now"(지금 시각). timeSpeed=시간흐름 배속, 1=실시간)
   time?: string;
   timeSpeed?: number;
 

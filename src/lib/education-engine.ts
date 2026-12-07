@@ -44,6 +44,10 @@ export async function executeStep(
       if (!step.target) break;
       const ok = control.gotoStar(step.target, step.duration ?? 2.0);
       if (!ok) cb.onStepWarning?.(`별을 찾지 못했습니다: ${step.target}`);
+      // fov(度)가 있으면 이동과 같은 시간 동안 확대·축소한다. 대상을 못 찾았으면 그대로 둔다.
+      else if (step.fov !== undefined && Number.isFinite(step.fov) && step.fov > 0) {
+        control.zoomTo(step.fov, step.duration ?? 2.0);
+      }
       await delay((step.duration ?? 2.0) * 1000 + 300);
       break;
     }
@@ -97,7 +101,10 @@ export async function executeStep(
     }
 
     case "set-time": {
-      if (step.time) {
+      if (step.time === "now") {
+        // 프리셋: 지금 시각으로 되돌린다
+        control.setTime(new Date());
+      } else if (step.time) {
         const d = new Date(step.time);
         if (!Number.isNaN(d.getTime())) control.setTime(d);
       }
