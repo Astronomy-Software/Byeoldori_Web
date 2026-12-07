@@ -8,6 +8,7 @@ import { loadScriptOnce } from "@/lib/load-script";
 import { Input } from "@/components/ui/input";
 import { MapPin, Search, Lamp, X, LocateFixed } from "lucide-react";
 import { escapeHtml } from "@/lib/html-escape";
+import { MAX_KEYWORD_LENGTH } from "@/lib/public-list-limits";
 
 declare global {
   interface Window {
@@ -330,7 +331,7 @@ export default function ObservatoryListClient() {
   }
 
   async function handleSearch() {
-    const q = searchInput.trim();
+    const q = searchInput.trim().slice(0, MAX_KEYWORD_LENGTH);
     if (!q) { setSearchResults(null); return; }
     setIsSearching(true);
     try {
@@ -415,6 +416,9 @@ export default function ObservatoryListClient() {
         <div className="flex gap-2">
           <Input
             placeholder="관측지 검색..."
+            aria-label="관측지 이름 검색"
+            title={`검색어는 ${MAX_KEYWORD_LENGTH}자까지 입력할 수 있습니다.`}
+            maxLength={MAX_KEYWORD_LENGTH}
             value={searchInput}
             onChange={(e) => setSearchInput(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && handleSearch()}
@@ -465,6 +469,7 @@ export default function ObservatoryListClient() {
 
         <button
           onClick={toggleLightPollution}
+          aria-pressed={lpOn}
           className={`flex items-center gap-1.5 rounded-full px-3 py-2 text-xs font-medium shadow-lg transition-colors ${
             lpOn
               ? "bg-warning text-space-950"

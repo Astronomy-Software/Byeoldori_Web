@@ -11,6 +11,8 @@ import { authorLabel } from "@/lib/community/comments";
 import {
   buildCommunityQuery,
   isCommunityTab,
+  MAX_KEYWORD_LENGTH,
+  MAX_PAGE_INDEX,
   parseCommunityQuery,
   type CommunityQuery,
 } from "@/lib/community/board-query";
@@ -290,6 +292,9 @@ function GridBoardLayout({
       <div className="flex gap-2">
         <Input
           placeholder="검색..."
+          aria-label={`${categoryLabel} 검색`}
+          title={`검색어는 ${MAX_KEYWORD_LENGTH}자까지 입력할 수 있습니다.`}
+          maxLength={MAX_KEYWORD_LENGTH}
           value={searchInput.value}
           onChange={(e) => searchInput.set(e.target.value)}
           onKeyDown={(e) => { if (e.key === "Enter") onSearch(searchInput.value); }}
@@ -392,7 +397,7 @@ function GridBoardLayout({
           <Button
             variant="ghost"
             size="sm"
-            disabled={page >= totalPages - 1}
+            disabled={page >= totalPages - 1 || page >= MAX_PAGE_INDEX}
             onClick={() => onPageChange(page + 1)}
             className="text-text-secondary hover:text-text-primary"
           >
@@ -437,6 +442,9 @@ function BoardLayout({
       <div className="flex gap-2">
         <Input
           placeholder="검색..."
+          aria-label={`${categoryLabel} 검색`}
+          title={`검색어는 ${MAX_KEYWORD_LENGTH}자까지 입력할 수 있습니다.`}
+          maxLength={MAX_KEYWORD_LENGTH}
           value={searchInput.value}
           onChange={(e) => searchInput.set(e.target.value)}
           onKeyDown={(e) => { if (e.key === "Enter") onSearch(searchInput.value); }}
@@ -517,7 +525,7 @@ function BoardLayout({
           <Button
             variant="ghost"
             size="sm"
-            disabled={page >= totalPages - 1}
+            disabled={page >= totalPages - 1 || page >= MAX_PAGE_INDEX}
             onClick={() => onPageChange(page + 1)}
             className="text-text-secondary hover:text-text-primary"
           >

@@ -6,6 +6,10 @@ export type CommunityTab = (typeof COMMUNITY_TABS)[number];
 
 export const DEFAULT_COMMUNITY_TAB: CommunityTab = "review";
 
+import { MAX_KEYWORD_LENGTH, MAX_PAGE_INDEX } from "../public-list-limits.ts";
+
+export { MAX_KEYWORD_LENGTH, MAX_PAGE_INDEX };
+
 export interface CommunityQuery {
   tab: CommunityTab;
   page: number; // 0-based (URL에는 1-based로 쓴다)
@@ -27,8 +31,10 @@ export function parseCommunityQuery(params: ParamsLike): CommunityQuery {
   const tab = isCommunityTab(rawTab) ? rawTab : DEFAULT_COMMUNITY_TAB;
   const rawPage = Number(params.get("page"));
   const page =
-    Number.isInteger(rawPage) && rawPage >= 1 ? rawPage - 1 : 0;
-  const keyword = (params.get("q") ?? "").trim();
+    Number.isInteger(rawPage) && rawPage >= 1
+      ? Math.min(rawPage - 1, MAX_PAGE_INDEX)
+      : 0;
+  const keyword = (params.get("q") ?? "").trim().slice(0, MAX_KEYWORD_LENGTH).trim();
   return { tab, page, keyword };
 }
 
