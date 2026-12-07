@@ -14,11 +14,11 @@ const csp = [
   "object-src 'none'",
   "form-action 'self'",
   "frame-ancestors 'self'",
-  "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://openapi.map.naver.com https://oapi.map.naver.com https://*.pstatic.net https://navermaps.github.io https://cubism.live2d.com https://static.cloudflareinsights.com",
+  "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://openapi.map.naver.com https://oapi.map.naver.com https://*.pstatic.net https://cubism.live2d.com https://static.cloudflareinsights.com",
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob: https:",
   "font-src 'self' data:",
-  "connect-src 'self' https://openapi.map.naver.com https://oapi.map.naver.com https://*.map.naver.com https://*.pstatic.net https://*.navercorp.com https://api.byeoldori.com https://storage.googleapis.com https://navermaps.github.io https://naveropenapi.apigw.ntruss.com",
+  "connect-src 'self' https://openapi.map.naver.com https://oapi.map.naver.com https://*.map.naver.com https://*.pstatic.net https://*.navercorp.com https://api.byeoldori.com https://storage.googleapis.com https://naveropenapi.apigw.ntruss.com",
   "frame-src 'self'",
   "worker-src 'self' blob:",
 ]

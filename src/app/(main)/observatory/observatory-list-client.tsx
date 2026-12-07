@@ -239,7 +239,8 @@ export default function ObservatoryListClient() {
         try {
           await loadScriptOnce(
             "naver-marker-clustering-script",
-            "https://navermaps.github.io/maps.js.ncp/docs/js/MarkerClustering.js",
+            // 외부 문서 사이트(navermaps.github.io)에서 받지 않고 자체 보관본을 쓴다(공급망 위험 제거, Apache-2.0).
+            "/vendor/navermaps/MarkerClustering.js",
             () => typeof window.MarkerClustering !== "undefined",
           );
         } catch (err) {
