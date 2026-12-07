@@ -104,6 +104,10 @@ export async function apiFetch<T>(
       }
       res = retry.res;
     }
+  } else if (res.status === 401) {
+    // 토큰 없이 보낸 요청의 401 — 다른 탭에서 로그아웃해 토큰이 지워진 경우 등.
+    // 이 탭이 아직 로그인 상태라고 알고 있으면 auth-store 가 세션 만료로 처리한다(비로그인이면 무시).
+    notifySessionExpired();
   }
 
   if (!res.ok) {

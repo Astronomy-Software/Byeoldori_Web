@@ -1,4 +1,4 @@
-const ACCESS_TOKEN_KEY = "byeoldori_access_token";
+export const ACCESS_TOKEN_KEY = "byeoldori_access_token";
 
 export function getAccessToken(): string | null {
   if (typeof window === "undefined") return null;
