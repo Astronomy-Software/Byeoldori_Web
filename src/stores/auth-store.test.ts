@@ -122,3 +122,84 @@ test("세션 만료 이벤트: 사용자·로그인 상태를 내리고 복귀 �
   assert.equal(s.isSignedIn, false);
   assert.equal(env.sessionStorage.getItem(RETURN_PATH_KEY), "/community/posts/7?tab=comments");
 });
+
+function storageEvent(key: string | null, oldValue: string | null, newValue: string | null) {
+  return Object.assign(new Event("storage"), { key, oldValue, newValue, storageArea: env.localStorage });
+}
+
+function fakeJwt(sub: string) {
+  const enc = (o: object) => Buffer.from(JSON.stringify(o)).toString("base64url");
+  return `${enc({ alg: "HS256" })}.${enc({ sub })}.sig`;
+}
+
+test("다른 탭 로그아웃(storage 토큰 삭제): 이 탭도 로그아웃하고 복귀 경로는 남기지 않는다", () => {
+  useAuthStore.setState({ user: USER, isSignedIn: true });
+  env.window.dispatchEvent(storageEvent(TOKEN_KEY, "t", null));
+  const s = useAuthStore.getState();
+  assert.equal(s.user, null);
+  assert.equal(s.isSignedIn, false);
+  assert.equal(env.sessionStorage.getItem(RETURN_PATH_KEY), null);
+});
+
+test("진행 중이던 /users/me 응답은 그 사이 다른 탭에서 로그아웃했으면 로그인 상태를 되살리지 않는다", async () => {
+  env.localStorage.setItem(TOKEN_KEY, "t");
+  useAuthStore.setState({ user: null, isSignedIn: true });
+  let respond!: () => void;
+  globalThis.fetch = (() =>
+    new Promise<Response>((resolve) => {
+      respond = () => resolve(json({ success: true, data: USER }));
+    })) as typeof fetch;
+  const pending = useAuthStore.getState().loadUser();
+  await new Promise((r) => setTimeout(r, 0));
+  // 다른 탭이 로그아웃: 토큰이 지워지고 storage 이벤트가 온다
+  env.localStorage.removeItem(TOKEN_KEY);
+  env.window.dispatchEvent(storageEvent(TOKEN_KEY, "t", null));
+  respond();
+  assert.equal(await pending, false);
+  assert.equal(useAuthStore.getState().user, null);
+  assert.equal(useAuthStore.getState().isSignedIn, false);
+});
+
+test("다른 계정으로 바뀐 뒤 늦게 온 이전 계정의 /users/me 응답은 새 계정 정보를 덮지 않는다", async () => {
+  const A = { id: 1, email: "a@b.c" } as never;
+  const B = { id: 2, email: "b@b.c" } as never;
+  env.localStorage.setItem(TOKEN_KEY, fakeJwt("a@b.c"));
+  useAuthStore.setState({ user: A, isSignedIn: true });
+  const responders: Array<() => void> = [];
+  globalThis.fetch = ((_input: RequestInfo | URL, init: RequestInit = {}) =>
+    new Promise<Response>((resolve) => {
+      const auth = new Headers(init.headers).get("Authorization") ?? "";
+      const data = auth.includes(fakeJwt("b@b.c")) ? B : A;
+      responders.push(() => resolve(json({ success: true, data })));
+    })) as typeof fetch;
+  const stale = useAuthStore.getState().loadUser(); // A 토큰으로 보낸 요청
+  await new Promise((r) => setTimeout(r, 0));
+  // 다른 탭에서 B 로 로그인 → 이 탭은 사용자 정보를 비우고 B 로 다시 불러온다
+  env.localStorage.setItem(TOKEN_KEY, fakeJwt("b@b.c"));
+  env.window.dispatchEvent(storageEvent(TOKEN_KEY, fakeJwt("a@b.c"), fakeJwt("b@b.c")));
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(useAuthStore.getState().user, null);
+  responders[1](); // B 응답 먼저
+  await new Promise((r) => setTimeout(r, 0));
+  responders[0](); // A 응답이 늦게 도착
+  assert.equal(await stale, false);
+  assert.deepEqual(useAuthStore.getState().user, B);
+});
+
+test("토큰 없이 보낸 요청의 401: 로그인 상태로 알던 탭은 세션 만료, 이미 로그아웃 상태면 아무것도 바꾸지 않는다", async () => {
+  const { apiFetch } = await import("../lib/api/client.ts");
+  stubFetch(() => json({ success: false, message: "Unauthorized" }, 401));
+
+  // 이미 로그아웃 상태(비로그인 사용자의 401, 로그인 실패 등): 상태·복귀 경로 그대로
+  await assert.rejects(apiFetch("users/me"));
+  assert.equal(useAuthStore.getState().isSignedIn, false);
+  assert.equal(env.sessionStorage.getItem(RETURN_PATH_KEY), null);
+  assert.ok(!urls.includes("/api/auth/token"), "refresh 를 시도하지 않는다");
+
+  // 로그인 상태로 알고 있었는데 토큰이 없다(다른 탭에서 지움): 세션 만료로 내리고 복귀 경로를 기억
+  useAuthStore.setState({ user: USER, isSignedIn: true });
+  await assert.rejects(apiFetch("users/me"));
+  assert.equal(useAuthStore.getState().user, null);
+  assert.equal(useAuthStore.getState().isSignedIn, false);
+  assert.equal(env.sessionStorage.getItem(RETURN_PATH_KEY), "/community/posts/7?tab=comments");
+});

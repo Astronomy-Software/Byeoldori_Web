@@ -16,6 +16,8 @@ const eslintConfig = defineConfig([
     "vendor/**",
     // Stellarium 빌드 결과물 (정적 public 자산)
     "public/stellarium/**",
+    // 외부 라이브러리 보관본(받은 그대로 둔다)
+    "public/vendor/**",
   ]),
 ]);
 

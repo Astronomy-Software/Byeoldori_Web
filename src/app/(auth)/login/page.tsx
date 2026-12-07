@@ -102,7 +102,7 @@ function LoginForm() {
         </div>
 
         {socialError && (
-          <p className="mt-4 text-center text-sm text-error">{socialError}</p>
+          <p role="alert" className="mt-4 text-center text-sm text-error">{socialError}</p>
         )}
 
         <p className="mt-6 text-center text-xs text-text-tertiary">

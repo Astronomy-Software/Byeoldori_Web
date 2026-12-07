@@ -26,6 +26,12 @@ import { clientErrorMessage } from "@/lib/api/error-message";
 import { goBack } from "@/lib/navigation/in-app-history";
 import { useAuthStore } from "@/stores/auth-store";
 import {
+  authoringDraftKey,
+  migrateLegacyAuthoringDraft,
+  nextAuthoringOwner,
+  type AuthoringOwner,
+} from "@/lib/authoring-draft";
+import {
   authorStage,
   reviewWithdrawnBySave,
 } from "@/lib/education-program-status";
@@ -164,8 +170,8 @@ const INPUT_CLS =
 const SELECT_CLS =
   "w-full rounded-md border border-border-default bg-surface-1 px-3 py-2 text-sm text-text-primary";
 
-// 저작 중 작업 유실 방지용 로컬 스냅샷 키(서버에 아직 저장 안 된 새 초안만 보호)
-const DRAFT_KEY = "byeoldori_authoring_draft";
+// 저작 중 작업 유실 방지용 로컬 스냅샷(서버에 아직 저장 안 된 새 초안만 보호).
+// 키는 계정별(authoringDraftKey)이고, 로그아웃하면 지운다(auth-store).
 
 type DraftSnapshot = {
   title: string;
@@ -199,11 +205,23 @@ function serializeContent(
   return JSON.stringify({ title, subtitle, difficulty, steps });
 }
 
-function ProgramAuthorInner() {
+// ownerId: 이 편집 화면이 묶인 계정(처음 확인된 계정). 다른 계정으로 바뀌면 부모가 화면을 새로 띄운다.
+function ProgramAuthorInner({ ownerId }: { ownerId: number | null }) {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const isAdmin = useAuthStore((s) => !!s.user?.roles?.includes("ADMIN"));
+  // 로컬 초안은 계정별 키에 둔다. 사용자 정보를 불러오기 전이나, 지금 로그인한 계정이 이 화면의 계정과
+  // 다르면(다른 탭에서 계정 전환 중) 읽지도 쓰지도 않는다 — 앞 계정의 내용이 뒤 계정 초안을 덮지 않게.
+  const liveUserId = useAuthStore((s) => s.user?.id ?? null);
+  const draftKey =
+    ownerId != null && liveUserId === ownerId ? authoringDraftKey(ownerId) : null;
+  // 서버 저장·검수 요청·발행 직전에 계정이 바뀌었는지 확인한다(바뀌었으면 막는다).
+  const accountChanged = useCallback(() => {
+    if ((useAuthStore.getState().user?.id ?? null) === ownerId) return false;
+    toast.error("로그인한 계정이 바뀌어 저장하지 않았습니다.");
+    return true;
+  }, [ownerId]);
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const controlRef = useRef<StellariumControl | null>(null);
   // 재생 세션 토큰 — 정지/재시작 시 이전 루프를 무효화한다
@@ -250,6 +268,8 @@ function ProgramAuthorInner() {
   const pendingScrollRef = useRef<string | null>(null);
   // ?id 로드/스냅샷 복원을 한 번만 수행
   const initedRef = useRef(false);
+  // 로컬 초안 복원 제안을 확인한 계정 키(계정마다 한 번만 확인)
+  const restoreCheckedKeyRef = useRef<string | null>(null);
   // ?id 없이 진입했을 때 발견한 이전 작성 초안(복원 배너)
   const [restorable, setRestorable] = useState<DraftSnapshot | null>(null);
 
@@ -344,9 +364,17 @@ function ProgramAuthorInner() {
       })();
       return;
     }
-    // ?id 없음 → 이전에 작성 중이던 로컬 초안이 있으면 복원 제안
+  }, [searchParams]);
+
+  // ?id 없음 → 이 계정이 이전에 작성 중이던 로컬 초안이 있으면 복원 제안(계정 정보를 불러온 뒤, 계정마다 1회).
+  useEffect(() => {
+    if (!draftKey || restoreCheckedKeyRef.current === draftKey) return;
+    if (searchParams.get("id")) return;
+    restoreCheckedKeyRef.current = draftKey;
     try {
-      const raw = localStorage.getItem(DRAFT_KEY);
+      // 계정별 키 도입 전 공용 키에 남은 초안은 지금 계정으로 한 번 옮긴다.
+      if (ownerId != null) migrateLegacyAuthoringDraft(localStorage, ownerId);
+      const raw = localStorage.getItem(draftKey);
       if (raw) {
         const snap = JSON.parse(raw) as DraftSnapshot;
         if (snap && (snap.title?.trim() || snap.steps?.length)) {
@@ -356,16 +384,17 @@ function ProgramAuthorInner() {
     } catch {
       // 손상된 스냅샷은 무시
     }
-  }, [searchParams]);
+  }, [draftKey, ownerId, searchParams]);
 
   // 자동저장: 서버에 아직 저장 안 된 새 초안만 로컬 스냅샷으로 보호(디바운스 1.5s).
   useEffect(() => {
+    if (!draftKey) return; // 계정을 알기 전에는 저장하지 않는다(계정별 키)
     if (programId) return; // 저장된 프로그램은 서버가 보관 + URL에 ?id 존재
     if (!title.trim() && !subtitle.trim() && steps.length === 0) return;
     const t = setTimeout(() => {
       try {
         localStorage.setItem(
-          DRAFT_KEY,
+          draftKey,
           JSON.stringify({
             title,
             subtitle,
@@ -379,7 +408,7 @@ function ProgramAuthorInner() {
       }
     }, 1500);
     return () => clearTimeout(t);
-  }, [title, subtitle, difficulty, steps, programId]);
+  }, [title, subtitle, difficulty, steps, programId, draftKey]);
 
   // 저장되지 않은 변경이 있을 때만 이탈 경고
   useEffect(() => {
@@ -625,6 +654,7 @@ function ProgramAuthorInner() {
   // ── 저장 ───────────────────────────────────────────────────
   // 성공하면 true. 검수 요청·발행 전에 저장되지 않은 편집을 먼저 올릴 때도 쓴다.
   const handleSave = useCallback(async (): Promise<boolean> => {
+    if (accountChanged()) return false;
     if (!title.trim()) {
       toast.error("제목을 입력해주세요.");
       return false;
@@ -653,7 +683,7 @@ function ProgramAuthorInner() {
         steps,
       );
       try {
-        localStorage.removeItem(DRAFT_KEY);
+        if (draftKey) localStorage.removeItem(draftKey);
       } catch {
         // no-op
       }
@@ -671,7 +701,7 @@ function ProgramAuthorInner() {
     } finally {
       setSaving(false);
     }
-  }, [title, subtitle, difficulty, steps, programId, status, router, pathname]);
+  }, [title, subtitle, difficulty, steps, programId, status, router, pathname, draftKey, accountChanged]);
 
   // 검수 요청·발행은 서버에 저장된 버전을 대상으로 하므로, 화면에 저장 안 된 편집이 있으면
   // 먼저 저장한다. 저장이 실패하면 진행하지 않는다(옛 버전이 검수·발행되는 것을 막는다).
@@ -681,6 +711,7 @@ function ProgramAuthorInner() {
   }, [handleSave]);
 
   const handleSubmit = useCallback(async () => {
+    if (accountChanged()) return;
     if (!programId) {
       toast.error("먼저 임시저장을 해주세요.");
       return;
@@ -697,11 +728,12 @@ function ProgramAuthorInner() {
     } finally {
       setSaving(false);
     }
-  }, [programId, saveIfDirty]);
+  }, [programId, saveIfDirty, accountChanged]);
 
   // PREVIEW → PUBLISHED. moderation이 켜져 있으면 ADMIN만 통과하고,
   // 권한이 없으면 서버가 403을 주므로 그 메시지를 그대로 보여준다.
   const handlePublish = useCallback(async () => {
+    if (accountChanged()) return;
     if (!programId) {
       toast.error("먼저 임시저장을 해주세요.");
       return;
@@ -717,7 +749,7 @@ function ProgramAuthorInner() {
     } finally {
       setSaving(false);
     }
-  }, [programId, saveIfDirty]);
+  }, [programId, saveIfDirty, accountChanged]);
 
   // 상태에 따라 하나의 진행 버튼이 다음 단계를 안내한다:
   // DRAFT → 검수 요청, PREVIEW → 발행(관리자·검수 꺼짐) 또는 비활성("검수 대기 중"), PUBLISHED → 비활성("발행됨")
@@ -749,11 +781,11 @@ function ProgramAuthorInner() {
   const dismissRestore = useCallback(() => {
     setRestorable(null);
     try {
-      localStorage.removeItem(DRAFT_KEY);
+      if (draftKey) localStorage.removeItem(draftKey);
     } catch {
       // no-op
     }
-  }, []);
+  }, [draftKey]);
 
   const editing = editIndex !== null ? steps[editIndex] : undefined;
 
@@ -1317,9 +1349,18 @@ function ProgramAuthorInner() {
 }
 
 export default function ProgramAuthorPage() {
+  // 편집 화면을 처음 확인된 계정에 묶는다. 다른 탭에서 다른 계정으로 바뀌면 key 를 바꿔 편집 화면을 새로 띄우므로
+  // 앞 계정의 제목·스텝이 뒤 계정 이름으로 저장되지 않는다(앞 계정 초안은 그 계정 키에 남아 있다).
+  const userId = useAuthStore((s) => s.user?.id ?? null);
+  const [owner, setOwner] = useState<AuthoringOwner>({ ownerId: null, epoch: 0 });
+  const nextOwner = nextAuthoringOwner(owner, userId);
+  if (nextOwner !== owner) setOwner(nextOwner);
+  useEffect(() => {
+    if (owner.epoch > 0) toast.info("로그인한 계정이 바뀌어 편집 화면을 새로 열었습니다.");
+  }, [owner.epoch]);
   return (
     <Suspense>
-      <ProgramAuthorInner />
+      <ProgramAuthorInner key={owner.epoch} ownerId={owner.ownerId} />
     </Suspense>
   );
 }

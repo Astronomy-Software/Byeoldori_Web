@@ -27,6 +27,15 @@ test("parseCommunityQuery: URL page는 1-based, 잘못된 값은 0", () => {
   assert.equal(parse("tab=evil").tab, "review");
 });
 
+test("parseCommunityQuery: 서버 상한(쪽 0..1000, 검색어 50자)을 넘으면 잘라 둔다", () => {
+  assert.equal(parse("page=1001").page, 1000);
+  assert.equal(parse("page=1002").page, 1000);
+  assert.equal(parse("page=999999").page, 1000);
+  const long = "가".repeat(60);
+  assert.equal(parse(`q=${encodeURIComponent(long)}`).keyword, "가".repeat(50));
+  assert.equal(parse(`q=${encodeURIComponent("가".repeat(49) + " 나")}`).keyword, "가".repeat(49));
+});
+
 test("buildCommunityQuery: 기본값은 생략하고 왕복 시 같은 값", () => {
   assert.equal(buildCommunityQuery({ tab: "review", page: 0, keyword: "" }), "");
   const q = { tab: "program" as const, page: 4, keyword: "목성 관측" };

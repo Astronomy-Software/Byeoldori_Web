@@ -213,7 +213,8 @@ export default function PostDetailClient({ initialPost }: { initialPost?: PostDe
     }
   }
 
-  async function handleCommentEdit(commentId: number, content: string) {
+  // 성공하면 null, 실패하면 편집 창에 보여 줄 오류 문구를 돌려준다(입력한 내용을 잃지 않도록 창은 열어 둔다).
+  async function handleCommentEdit(commentId: number, content: string): Promise<string | null> {
     try {
       const res = await updateComment(postId, commentId, { content });
       setComments((prev) =>
@@ -222,8 +223,9 @@ export default function PostDetailClient({ initialPost }: { initialPost?: PostDe
           content: res.content,
         })),
       );
+      return null;
     } catch (e) {
-      toast.error(clientErrorMessage(e, "댓글 수정에 실패했습니다."));
+      return clientErrorMessage(e, "댓글 수정에 실패했습니다.");
     }
   }
 
@@ -558,13 +560,14 @@ function CommentItem({
   currentUserId?: number;
   onReply: (id: number) => void;
   onDelete: (id: number) => void;
-  onEdit: (id: number, content: string) => Promise<void>;
+  onEdit: (id: number, content: string) => Promise<string | null>;
   onLike: (id: number) => void;
   depth?: number;
 }) {
   const [isEditing, setIsEditing] = useState(false);
   const [editContent, setEditContent] = useState(comment.content);
   const [isSaving, setIsSaving] = useState(false);
+  const [editError, setEditError] = useState<string | null>(null);
   const isAuthor =
     currentUserId !== undefined &&
     currentUserId === comment.authorId &&
@@ -573,8 +576,14 @@ function CommentItem({
   async function handleSaveEdit() {
     if (!editContent.trim()) return;
     setIsSaving(true);
-    await onEdit(comment.id, editContent);
+    setEditError(null);
+    const error = await onEdit(comment.id, editContent);
     setIsSaving(false);
+    if (error) {
+      // 실패하면 편집 창과 입력 내용을 그대로 두고 오류를 보여 준다.
+      setEditError(error);
+      return;
+    }
     setIsEditing(false);
   }
 
@@ -621,8 +630,15 @@ function CommentItem({
               value={editContent}
               onChange={(e) => setEditContent(e.target.value)}
               maxLength={COMMENT_MAX_LENGTH}
+              aria-label="댓글 수정"
+              aria-invalid={editError ? true : undefined}
               className="min-h-[60px] border-border-default bg-surface-1 text-sm text-text-primary"
             />
+            {editError && (
+              <p role="alert" className="text-xs text-error">
+                {editError}
+              </p>
+            )}
             <div className="flex gap-2 text-xs">
               <button
                 onClick={handleSaveEdit}
@@ -632,7 +648,7 @@ function CommentItem({
                 {isSaving ? "저장 중..." : "저장"}
               </button>
               <button
-                onClick={() => { setIsEditing(false); setEditContent(comment.content); }}
+                onClick={() => { setIsEditing(false); setEditContent(comment.content); setEditError(null); }}
                 className="text-text-tertiary hover:text-text-primary"
               >
                 취소

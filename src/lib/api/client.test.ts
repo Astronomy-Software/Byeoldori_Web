@@ -187,11 +187,13 @@ test("refresh 는 졌지만 그 사이 다른 탭이 새 토큰을 저장했으�
   assert.equal(expiredEvents, 0);
 });
 
-test("토큰 없이 받은 401 은 refresh 를 시도하지 않는다", async () => {
+test("토큰 없이 받은 401 은 refresh 없이 세션 만료 이벤트를 한 번 알린다(로그인 상태였는지는 auth-store 가 판단)", async () => {
+  // 다른 탭에서 로그아웃해 토큰이 지워진 탭이 보낸 요청 등
   stubFetch(() => unauthorized());
   await assert.rejects(apiFetch("users/me"), (e: unknown) => e instanceof ApiError && e.status === 401);
   assert.equal(calls.length, 1);
-  assert.equal(expiredEvents, 0);
+  assert.ok(!calls.some(isRefresh), "refresh 를 시도하지 않는다");
+  assert.equal(expiredEvents, 1);
 });
 
 test("오류 응답은 서버 message 를, 2xx 라도 success:false 면 ApiError 로 던진다", async () => {

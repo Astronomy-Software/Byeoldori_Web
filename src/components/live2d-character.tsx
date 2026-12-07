@@ -27,23 +27,83 @@ function loadCubism4Core(): Promise<void> {
   });
 }
 
+/**
+ * 브라우저가 한가해지고(첫 화면 그리기·데이터 요청이 끝난 뒤) 요소가 실제로 화면에 보일 때 start 를 한 번 부른다.
+ * display:none 등으로 숨겨진 요소는 보이지 않으므로 불러오지 않는다. 돌려준 함수로 취소한다.
+ */
+function startWhenIdleAndVisible(el: Element, start: () => void): () => void {
+  let idle = false;
+  let visible = false;
+  let done = false;
+  let io: IntersectionObserver | null = null;
+  let idleHandle: number | null = null;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+
+  const tryStart = () => {
+    if (done || !idle || !visible) return;
+    done = true;
+    io?.disconnect();
+    start();
+  };
+
+  if ("requestIdleCallback" in window) {
+    idleHandle = window.requestIdleCallback(
+      () => {
+        idle = true;
+        tryStart();
+      },
+      { timeout: 4000 },
+    );
+  } else {
+    timer = setTimeout(() => {
+      idle = true;
+      tryStart();
+    }, 1500);
+  }
+
+  if (typeof IntersectionObserver === "undefined") {
+    visible = true;
+  } else {
+    io = new IntersectionObserver((entries) => {
+      if (entries.some((e) => e.isIntersecting)) {
+        visible = true;
+        tryStart();
+      }
+    });
+    io.observe(el);
+  }
+
+  return () => {
+    done = true;
+    io?.disconnect();
+    if (idleHandle !== null && "cancelIdleCallback" in window) {
+      window.cancelIdleCallback(idleHandle);
+    }
+    if (timer !== null) clearTimeout(timer);
+  };
+}
+
 export function Live2DCharacter({
   className,
   scale = 0.9,
+  lazy = false,
 }: {
   className?: string;
   scale?: number;
+  /** true 면 브라우저가 한가해지고 캔버스가 화면에 보일 때까지 모델 로딩을 미룬다(꾸미기용 전역 마스코트). */
+  lazy?: boolean;
 } = {}) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
   useEffect(() => {
-    if (!canvasRef.current) return;
+    const el = canvasRef.current;
+    if (!el) return;
 
     let app: import("pixi.js").Application | null = null;
     let cancelled = false;
     characterManager.beginLoading();
 
-    (async () => {
+    const init = async () => {
       try {
         await loadCubism4Core();
         if (cancelled) return;
@@ -73,7 +133,12 @@ export function Live2DCharacter({
           "/live2d/byeoldori/byeoldori.model3.json",
           { autoInteract: false },
         );
-        if (cancelled) return;
+        if (cancelled) {
+          // 불러오는 사이 화면을 떠났으면 stage 에 붙지 않은 모델을 직접 해제한다.
+          // 텍스처는 URL 별 공용 캐시라 다른 캐릭터가 같이 쓸 수 있으므로 해제하지 않는다.
+          model.destroy({ children: true });
+          return;
+        }
 
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         app.stage.addChild(model as any);
@@ -96,14 +161,21 @@ export function Live2DCharacter({
       } catch (e) {
         console.warn("Live2D 초기화 실패:", e);
       }
-    })();
+    };
+
+    const cancelDeferred = lazy
+      ? startWhenIdleAndVisible(el, () => void init())
+      : (void init(), null);
 
     return () => {
       cancelled = true;
+      cancelDeferred?.();
       characterManager.unregister();
-      app?.destroy(false);
+      // stage 의 모델까지 해제한다(화면을 오갈 때마다 모델·티커가 쌓이지 않게).
+      // 텍스처는 URL 별 공용 캐시(같은 모델을 쓰는 다른 캐릭터와 공유)라 해제하지 않는다 — 렌더러를 없애면 GPU 쪽 자원은 함께 정리된다.
+      app?.destroy(false, { children: true });
     };
-  }, []);
+  }, [lazy, scale]);
 
   return (
     <canvas
