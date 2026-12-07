@@ -24,7 +24,9 @@ import {
   shouldRecheckStatus,
   speechRecognitionCtor,
   statusFailureKind,
+  timeSpeedChangedAfter,
   untilAborted,
+  REAL_TIME_SPEED,
   type StarmapAiChatResponse,
 } from "@/lib/starmap-ai";
 import type { EduStep } from "@/types/education";
@@ -363,6 +365,7 @@ function AiChat({
   const runRef = useRef<AbortController | null>(null); // 진행 중인 별지도 스텝 실행
   const utteranceRef = useRef<SpeechSynthesisUtterance | null>(null); // AI 가 읽고 있는 발화
   const aiLockRef = useRef<number | null>(null); // AI 의 camera-move 가 잡은 카메라 추적 대상
+  const aiTimeSpeedRef = useRef(false); // AI 의 set-time 이 시간 배속을 실시간이 아닌 값으로 바꿔 두었는지
   const recognitionRef = useRef<RecognitionLike | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const openRef = useRef(open);
@@ -406,6 +409,13 @@ function AiChat({
     releaseAiCamera();
   }, [releaseAiCamera]);
 
+  /** AI 가 바꿔 둔 시간 배속을 실시간으로 되돌린다(교육 프로그램이 빨리 도는 하늘에서 시작하지 않게). */
+  const restoreAiTimeSpeed = useCallback(() => {
+    if (!aiTimeSpeedRef.current) return;
+    aiTimeSpeedRef.current = false;
+    getControl()?.setTimeSpeed(REAL_TIME_SPEED);
+  }, [getControl]);
+
   // 교육 프로그램이 시작되면 페이지가 이 함수를 (오버레이를 지우기 전에) 동기로 부른다.
   // 기다리던 질문도 끊는다 — 교육이 끝난 뒤 늦게 온 답이 별지도를 움직이거나 말하지 않게.
   useEffect(() => {
@@ -413,11 +423,12 @@ function AiChat({
       requestRef.current?.abort(EDUCATION_TAKEOVER);
       cancelRun();
       releaseAiCamera();
+      restoreAiTimeSpeed();
       cancelAiSpeech();
     };
     registerCancel(takeOver);
     return () => registerCancel(null);
-  }, [registerCancel, cancelRun, releaseAiCamera, cancelAiSpeech]);
+  }, [registerCancel, cancelRun, releaseAiCamera, restoreAiTimeSpeed, cancelAiSpeech]);
 
   // 패널을 닫으면 듣기와 읽기를 멈춘다(별지도 스텝은 계속 — 닫고 하늘을 보는 경우).
   useEffect(() => {
@@ -500,6 +511,7 @@ function AiChat({
           steps,
           (step) => {
             const lockBefore = control.currentLockId();
+            aiTimeSpeedRef.current = timeSpeedChangedAfter(aiTimeSpeedRef.current, step);
             const done = executeStep(step, control, {
               // 허용한 스텝에는 글·이미지가 없다. 답변은 채팅창에만 보인다.
               onText: () => {},

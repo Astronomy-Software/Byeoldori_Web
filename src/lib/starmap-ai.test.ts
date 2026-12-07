@@ -20,8 +20,10 @@ import {
   isUnauthorized,
   msUntilNextKstMidnight,
   runStepsInOrder,
+  normalizeAzimuth,
   sanitizeAiSteps,
   speechRecognitionCtor,
+  timeSpeedChangedAfter,
   trimHistory,
   type ChatTurn,
 } from "./starmap-ai.ts";
@@ -73,7 +75,6 @@ test("sanitizeAiSteps: 허용하지 않은 종류는 버린다", () => {
     { type: "composite", steps: [{ type: "camera-move", target: "Rigel" }] },
     { type: "quiz", question: "?" },
     { type: "wait", waitMs: 999999 },
-    { type: "look-at", az: 1, alt: 2 },
     { type: "eval", code: "alert(1)" },
     { type: "camera-move", target: "Rigel" },
   ]);
@@ -113,6 +114,114 @@ test("sanitizeAiSteps: 카메라 이동 시간은 0.5~5초로 묶는다", () => 
       { type: "camera-move", target: "C" },
     ],
   );
+});
+
+test("sanitizeAiSteps: camera-move 의 fov 는 1~120도로 묶고 숫자가 아니면 뺀다", () => {
+  assert.deepEqual(
+    sanitizeAiSteps([
+      { type: "camera-move", target: "Jupiter", fov: 2.5 },
+      { type: "camera-move", target: "Jupiter", fov: 0 },
+      { type: "camera-move", target: "Jupiter", fov: 999, duration: 3 },
+      { type: "camera-move", target: "Jupiter", fov: "10" },
+      { type: "camera-move", target: "Jupiter", fov: Number.POSITIVE_INFINITY },
+    ]),
+    [
+      { type: "camera-move", target: "Jupiter", fov: 2.5 },
+      { type: "camera-move", target: "Jupiter", fov: 1 },
+      { type: "camera-move", target: "Jupiter", duration: 3, fov: 120 },
+      { type: "camera-move", target: "Jupiter" },
+      { type: "camera-move", target: "Jupiter" },
+    ],
+  );
+});
+
+test("sanitizeAiSteps: look-at 은 방위각을 돌려 맞추고 고도·시야를 묶는다", () => {
+  assert.deepEqual(
+    sanitizeAiSteps([
+      { type: "look-at", az: 180, alt: 30, fov: 90 },
+      { type: "look-at", az: -90, alt: 120 },
+      { type: "look-at", az: 720, alt: -100, fov: 0.1 },
+      { type: "look-at", az: 360.5, alt: 0, fov: 1000, duration: 60 },
+    ]),
+    [
+      { type: "look-at", az: 180, alt: 30, fov: 90 },
+      { type: "look-at", az: 270, alt: 90 },
+      { type: "look-at", az: 0, alt: -90, fov: 1 },
+      // duration 은 받지 않는다(실행기가 그만큼 기다리므로)
+      { type: "look-at", az: 0.5, alt: 0, fov: 120 },
+    ],
+  );
+});
+
+test("sanitizeAiSteps: look-at 은 방위각·고도가 숫자로 없으면 버린다", () => {
+  assert.deepEqual(
+    sanitizeAiSteps([
+      { type: "look-at", alt: 30 },
+      { type: "look-at", az: 180 },
+      { type: "look-at", az: "남", alt: 30 },
+      { type: "look-at", az: 180, alt: Number.NaN },
+      { type: "look-at", target: "Vega" },
+    ]),
+    [],
+  );
+});
+
+test("normalizeAzimuth: 늘 0 이상 360 미만, -0 은 0", () => {
+  for (const v of [-1e-20, -0, 0, 359.999, 360, -360, 1e12, -1e12]) {
+    const r = normalizeAzimuth(v);
+    assert.ok(r >= 0 && r < 360, `${v} → ${r}`);
+  }
+  assert.ok(Object.is(normalizeAzimuth(-0), 0));
+  assert.equal(normalizeAzimuth(-90), 270);
+});
+
+test("sanitizeAiSteps: set-time 은 now 프리셋과 배속(±3600)을 받는다", () => {
+  assert.deepEqual(
+    sanitizeAiSteps([
+      { type: "set-time", time: "now" },
+      { type: "set-time", time: "now", timeSpeed: 1 },
+      { type: "set-time", timeSpeed: 600 },
+      { type: "set-time", timeSpeed: 99999 },
+      { type: "set-time", timeSpeed: -99999 },
+      { type: "set-time", timeSpeed: 0 },
+      { type: "set-time", time: "2026-12-24T12:00:00Z", timeSpeed: 60 },
+    ]),
+    [
+      { type: "set-time", time: "now" },
+      { type: "set-time", time: "now", timeSpeed: 1 },
+      { type: "set-time", timeSpeed: 600 },
+      { type: "set-time", timeSpeed: 3600 },
+      { type: "set-time", timeSpeed: -3600 },
+      { type: "set-time", timeSpeed: 0 },
+      { type: "set-time", time: "2026-12-24T12:00:00Z", timeSpeed: 60 },
+    ],
+  );
+});
+
+test("sanitizeAiSteps: set-time 은 엔진에 없는 프리셋·잘못된 시각·빈 스텝을 버린다", () => {
+  assert.deepEqual(
+    sanitizeAiSteps([
+      { type: "set-time" },
+      { type: "set-time", time: null },
+      { type: "set-time", timeSpeed: "600" },
+      { type: "set-time", timeSpeed: Number.NaN },
+      { type: "set-time", time: "sunset" },
+      { type: "set-time", time: "night", timeSpeed: 60 },
+      { type: "set-time", time: "NOW" },
+      { type: "set-time", time: 123, timeSpeed: 60 },
+    ]),
+    [],
+  );
+});
+
+test("timeSpeedChangedAfter: 실시간이 아닌 배속을 남겼는지 따라간다", () => {
+  assert.equal(timeSpeedChangedAfter(false, { type: "set-time", timeSpeed: 600 }), true);
+  assert.equal(timeSpeedChangedAfter(true, { type: "set-time", timeSpeed: 1 }), false);
+  assert.equal(timeSpeedChangedAfter(false, { type: "set-time", timeSpeed: 0 }), true);
+  // 배속을 건드리지 않는 스텝은 앞 상태를 그대로 둔다
+  assert.equal(timeSpeedChangedAfter(true, { type: "set-time", time: "now" }), true);
+  assert.equal(timeSpeedChangedAfter(true, { type: "camera-move", target: "Vega" }), true);
+  assert.equal(timeSpeedChangedAfter(false, { type: "look-at", az: 0, alt: 0 }), false);
 });
 
 test("sanitizeAiSteps: 최대 12개, 배열이 아니면 빈 배열", () => {

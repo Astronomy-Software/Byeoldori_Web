@@ -23,6 +23,13 @@ const ISO_WITH_OFFSET =
 const MAX_RAW_STEPS = 50;
 const MIN_CAMERA_SECONDS = 0.5;
 const MAX_CAMERA_SECONDS = 5;
+// 시야 폭(度). 엔진은 이보다 넓거나 좁게도 되지만 초보자 화면에서 쓸 만한 범위로 묶는다.
+const MIN_FOV_DEG = 1;
+const MAX_FOV_DEG = 120;
+// 시간 흐름 배속(1=실시간, 3600=1초에 1시간). 음수는 거꾸로 흐른다.
+const MAX_TIME_SPEED = 3600;
+// 교육 실행기(executeStep)가 아는 set-time 프리셋. ISO 시각 말고는 이것만 받는다.
+export const TIME_PRESET_NOW = "now";
 
 export type ChatRole = "user" | "assistant";
 
@@ -51,6 +58,7 @@ export interface StarmapAiStatus {
 // AI 가 쓸 수 있는 스텝 종류. 글·이미지·퀴즈 같은 화면 스텝은 받지 않는다(답변은 채팅창에만 보인다).
 export const AI_STEP_TYPES = [
   "camera-move",
+  "look-at",
   "highlight-stars",
   "draw-line",
   "toggle-constellation",
@@ -84,6 +92,26 @@ function optionalBool(v: unknown): boolean | undefined {
   return typeof v === "boolean" ? v : undefined;
 }
 
+function finiteNumber(v: unknown): number | undefined {
+  return typeof v === "number" && Number.isFinite(v) ? v : undefined;
+}
+
+function clamp(v: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, v));
+}
+
+function cleanFov(v: unknown): number | undefined {
+  const n = finiteNumber(v);
+  return n === undefined ? undefined : clamp(n, MIN_FOV_DEG, MAX_FOV_DEG);
+}
+
+/** 방위각을 0 이상 360 미만으로 돌려 맞춘다(-90 → 270). */
+export function normalizeAzimuth(az: number): number {
+  const r = az % 360;
+  const wrapped = r < 0 ? r + 360 : r + 0; // + 0: -0 을 0 으로
+  return wrapped >= 360 ? 0 : wrapped;
+}
+
 /** 시간대(Z 또는 ±hh:mm)가 붙은 ISO 시각이고 연도가 1000~3000 이며 실제 날짜인지. */
 export function isSupportedIsoTime(v: unknown): v is string {
   if (typeof v !== "string") return false;
@@ -110,9 +138,23 @@ function sanitizeOne(raw: unknown): EduStep | null {
       const target = cleanName(raw.target);
       if (!target) return null;
       const step: EduStep = { type: "camera-move", target };
-      if (typeof raw.duration === "number" && Number.isFinite(raw.duration)) {
-        step.duration = Math.min(MAX_CAMERA_SECONDS, Math.max(MIN_CAMERA_SECONDS, raw.duration));
+      const duration = finiteNumber(raw.duration);
+      if (duration !== undefined) {
+        step.duration = clamp(duration, MIN_CAMERA_SECONDS, MAX_CAMERA_SECONDS);
       }
+      const fov = cleanFov(raw.fov);
+      if (fov !== undefined) step.fov = fov;
+      return step;
+    }
+
+    case "look-at": {
+      // 천체 대신 방향(방위각·고도, 度)을 본다. 실행기의 duration 대기는 쓰지 않는다.
+      const az = finiteNumber(raw.az);
+      const alt = finiteNumber(raw.alt);
+      if (az === undefined || alt === undefined) return null;
+      const step: EduStep = { type: "look-at", az: normalizeAzimuth(az), alt: clamp(alt, -90, 90) };
+      const fov = cleanFov(raw.fov);
+      if (fov !== undefined) step.fov = fov;
       return step;
     }
 
@@ -156,15 +198,36 @@ function sanitizeOne(raw: unknown): EduStep | null {
     }
 
     case "set-time": {
-      // 서버 계약은 datetime, 교육 실행기는 time 을 쓴다. 시간대가 명시된 ISO 시각만 받는다.
+      // 서버 계약은 datetime, 교육 실행기는 time 을 쓴다. 시간대가 명시된 ISO 시각이나 "now" 만 받는다.
+      // 시각을 적었는데 읽을 수 없으면 스텝 전체를 버린다(배속만 바꾸면 엉뚱한 시각의 하늘이 돈다).
       const value = typeof raw.datetime === "string" ? raw.datetime : raw.time;
-      if (!isSupportedIsoTime(value)) return null;
-      return { type: "set-time", time: value };
+      const step: EduStep = { type: "set-time" };
+      if (value !== undefined && value !== null) {
+        if (value === TIME_PRESET_NOW) step.time = TIME_PRESET_NOW;
+        else if (isSupportedIsoTime(value)) step.time = value;
+        else return null;
+      }
+      const speed = finiteNumber(raw.timeSpeed);
+      if (speed !== undefined) step.timeSpeed = clamp(speed, -MAX_TIME_SPEED, MAX_TIME_SPEED);
+      if (step.time === undefined && step.timeSpeed === undefined) return null;
+      return step;
     }
 
     case "clear-overlays":
       return { type: "clear-overlays" };
   }
+}
+
+/** 별지도의 기본 시간 흐름(실시간). 교육 프로그램이 시작될 때 AI 가 바꾼 배속을 이 값으로 되돌린다. */
+export const REAL_TIME_SPEED = 1;
+
+/**
+ * 이 스텝을 실행한 뒤 AI 가 바꿔 둔 시간 배속이 남아 있는지.
+ * 배속을 실시간이 아닌 값으로 바꾸면 true, 실시간으로 되돌리면 false, 배속을 건드리지 않으면 그대로.
+ */
+export function timeSpeedChangedAfter(prev: boolean, step: EduStep): boolean {
+  if (step.type !== "set-time" || step.timeSpeed === undefined) return prev;
+  return step.timeSpeed !== REAL_TIME_SPEED;
 }
 
 /** 서버가 준 스텝 중 허용한 종류·값만 골라 실행할 수 있는 모양으로 바꾼다(최대 12개). */
