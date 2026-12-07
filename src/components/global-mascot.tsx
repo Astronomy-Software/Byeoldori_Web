@@ -17,5 +17,6 @@ export function GlobalMascot() {
   const pathname = usePathname();
   const hasOwn = ROUTES_WITH_OWN_CHARACTER.some((r) => pathname?.startsWith(r));
   if (hasOwn) return null;
-  return <Live2DCharacter />;
+  // 꾸미기용이라 첫 화면·데이터 로딩을 방해하지 않도록, 한가해지고 화면에 보일 때 불러온다.
+  return <Live2DCharacter lazy />;
 }
