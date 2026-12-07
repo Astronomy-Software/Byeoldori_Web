@@ -788,7 +788,7 @@ function AiChat({
             </button>
           </div>
         </div>
-        <div className="mt-1 flex justify-between text-[10px] text-white/30">
+        <div className="mt-1 flex justify-between text-[11px] text-white/60">
           <span>AI 답변은 틀릴 수 있어요.</span>
           <span aria-live="off">
             {input.length}/{MAX_MESSAGE_LENGTH}

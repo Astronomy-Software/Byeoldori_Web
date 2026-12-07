@@ -18,6 +18,13 @@ export default function MainLayout({
   return (
     <AuthGuard>
       <InAppHistoryTracker />
+      {/* 키보드·스크린리더 사용자가 내비게이션을 건너뛰고 본문으로 갈 수 있게 한다(포커스될 때만 보임). */}
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-md focus:bg-surface-1 focus:px-4 focus:py-2 focus:text-sm focus:text-text-primary focus:shadow-lg"
+      >
+        본문 바로가기
+      </a>
       <div className="flex min-h-screen flex-col md:flex-row">
         {/* Desktop: 사이드 네비게이션 */}
         <aside className="hidden md:flex md:w-20 md:flex-shrink-0 md:bg-bg-section">
@@ -25,7 +32,7 @@ export default function MainLayout({
         </aside>
 
         {/* 메인 콘텐츠 */}
-        <main className="flex-1 overflow-y-auto pb-16 md:pb-0">
+        <main id="main-content" tabIndex={-1} className="flex-1 overflow-y-auto pb-16 outline-none md:pb-0">
           {children}
         </main>
 
