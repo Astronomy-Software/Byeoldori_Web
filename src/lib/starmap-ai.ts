@@ -230,6 +230,22 @@ export function timeSpeedChangedAfter(prev: boolean, step: EduStep): boolean {
   return step.timeSpeed !== REAL_TIME_SPEED;
 }
 
+// AI 가 시간 배속을 바꿔 두었는지. 모듈 전역에 둔다 — 채팅 패널이 내려간 뒤(로그아웃 등)에도
+// 교육 프로그램 시작이 확인해 실시간으로 되돌릴 수 있게.
+let aiTimeSpeedChanged = false;
+
+/** AI 가 실행하려는 스텝을 보고 바뀐 배속이 남는지 기록한다. */
+export function noteAiTimeSpeed(step: EduStep): void {
+  aiTimeSpeedChanged = timeSpeedChangedAfter(aiTimeSpeedChanged, step);
+}
+
+/** AI 가 바꿔 둔 배속이 있으면 기록을 지우고 true — 부른 쪽이 실시간으로 되돌린다. */
+export function takeAiTimeSpeedChange(): boolean {
+  const changed = aiTimeSpeedChanged;
+  aiTimeSpeedChanged = false;
+  return changed;
+}
+
 /** 서버가 준 스텝 중 허용한 종류·값만 골라 실행할 수 있는 모양으로 바꾼다(최대 12개). */
 export function sanitizeAiSteps(raw: unknown): EduStep[] {
   if (!Array.isArray(raw)) return [];

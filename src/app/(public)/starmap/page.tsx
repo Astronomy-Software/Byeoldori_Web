@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, useCallback } from "react";
 import { StellariumControl } from "@/lib/stellarium-control";
 import { executeStep } from "@/lib/education-engine";
 import { readProgramId } from "@/lib/starmap-query";
+import { REAL_TIME_SPEED, takeAiTimeSpeedChange } from "@/lib/starmap-ai";
 import { viewerStepLabel } from "@/lib/education-step-label";
 import { loadProgramById } from "@/lib/education-program-loader";
 import {
@@ -272,6 +273,8 @@ export default function StarMapPage() {
       // 별지도를 교육이 넘겨받는다 — 오버레이를 지우거나 기다리기 전에 AI 실행·읽기를 동기로 멈춘다.
       eduOwnsMapRef.current = true;
       aiCancelRef.current?.();
+      // AI 도우미가 내려간 뒤라도(로그아웃 등) AI 가 바꿔 둔 시간 배속이 남아 있으면 실시간으로 되돌린다.
+      if (takeAiTimeSpeedChange()) controlRef.current?.setTimeSpeed(REAL_TIME_SPEED);
       warmupVoices(); // 사용자 제스처 시점에 음성 목록 로드
       clearAllOverlays();
       setCharText(null);

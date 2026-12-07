@@ -21,6 +21,8 @@ import {
   msUntilNextKstMidnight,
   runStepsInOrder,
   normalizeAzimuth,
+  noteAiTimeSpeed,
+  takeAiTimeSpeedChange,
   sanitizeAiSteps,
   speechRecognitionCtor,
   timeSpeedChangedAfter,
@@ -222,6 +224,19 @@ test("timeSpeedChangedAfter: 실시간이 아닌 배속을 남겼는지 따라�
   assert.equal(timeSpeedChangedAfter(true, { type: "set-time", time: "now" }), true);
   assert.equal(timeSpeedChangedAfter(true, { type: "camera-move", target: "Vega" }), true);
   assert.equal(timeSpeedChangedAfter(false, { type: "look-at", az: 0, alt: 0 }), false);
+});
+
+test("noteAiTimeSpeed/takeAiTimeSpeedChange: 바뀐 배속을 한 번만 알려 준다", () => {
+  takeAiTimeSpeedChange(); // 다른 시험이 남긴 상태를 비운다
+  assert.equal(takeAiTimeSpeedChange(), false);
+  noteAiTimeSpeed({ type: "set-time", timeSpeed: 600 });
+  noteAiTimeSpeed({ type: "camera-move", target: "Vega" });
+  assert.equal(takeAiTimeSpeedChange(), true);
+  // 한 번 꺼내면 지워진다(패널과 교육 시작이 두 번 되돌리지 않게)
+  assert.equal(takeAiTimeSpeedChange(), false);
+  noteAiTimeSpeed({ type: "set-time", timeSpeed: 600 });
+  noteAiTimeSpeed({ type: "set-time", time: "now", timeSpeed: 1 });
+  assert.equal(takeAiTimeSpeedChange(), false);
 });
 
 test("sanitizeAiSteps: 최대 12개, 배열이 아니면 빈 배열", () => {

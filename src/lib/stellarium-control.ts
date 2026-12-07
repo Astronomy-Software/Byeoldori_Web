@@ -76,6 +76,12 @@ export function viewVector(yaw: unknown, pitch: unknown): [number, number, numbe
   return [c * Math.cos(yaw), c * Math.sin(yaw), Math.sin(pitch)];
 }
 
+// 시야 애니메이션을 멈추거나 덮을 때 쓰는 아주 짧은 시간(초). 0 은 애니메이션을 지우지 않는다.
+const ZOOM_SETTLE_SECONDS = 0.001;
+// zoomTo 는 투영의 UI 최대 시야로 자른다. 별지도는 엔진 기본 투영(입체 투영, UI 최대 185°)을 쓰므로
+// 이 값 이하에서만 zoomTo 로 덮어써 시야가 바뀌지 않게 한다.
+const MAX_SETTLE_FOV_DEG = 180;
+
 export class StellariumControl {
   private iframe: HTMLIFrameElement;
   private circleHandles: StelObject[] = [];
@@ -187,6 +193,24 @@ export class StellariumControl {
       if (dir && typeof stel.lookAt === "function") stel.lookAt(dir, 0);
     } catch (e) {
       console.error("[Stel] stopCameraMotion 오류:", e);
+    }
+  }
+
+  /**
+   * 진행 중인 시야(FOV) 애니메이션을 지금 시야에서 멈춘다. 엔진(core_zoomto)은 애니메이션이 진행 중이면
+   * 목표만 바꾸므로, 목표를 지금 시야로 두고 아주 짧게 끝내 다음 프레임에 애니메이션이 지워지게 한다.
+   * (zoomTo(…, 0) 은 fov 만 바꾸고 애니메이션은 남겨 다음 프레임에 덮어쓴다.)
+   */
+  stopZoom(): void {
+    try {
+      const api = this.api;
+      if (!api) return;
+      const fov = api.stel.core.fov;
+      if (typeof fov === "number" && Number.isFinite(fov) && fov > 0 && fov <= (MAX_SETTLE_FOV_DEG * Math.PI) / 180) {
+        api.stel.zoomTo(fov, ZOOM_SETTLE_SECONDS);
+      }
+    } catch (e) {
+      console.error("[Stel] stopZoom 오류:", e);
     }
   }
 
@@ -475,7 +499,14 @@ export class StellariumControl {
       }
       core.observer.yaw = view.az * D;
       core.observer.pitch = view.alt * D;
-      if (view.fov !== undefined) core.fov = view.fov * D;
+      if (view.fov !== undefined) {
+        core.fov = view.fov * D;
+        // 앞선 확대 애니메이션(AI 의 camera-move 등)이 남아 있으면 다음 프레임에 이 값을 덮어쓴다.
+        // 애니메이션 목표를 이 시야로 바꿔 곧바로 끝나게 한다(아주 넓은 시야는 예전처럼 fov 만 쓴다).
+        if (view.fov <= MAX_SETTLE_FOV_DEG && typeof api.stel.zoomTo === "function") {
+          api.stel.zoomTo(view.fov * D, ZOOM_SETTLE_SECONDS);
+        }
+      }
     } catch (e) {
       console.error("[Stel] lookAt 오류:", e);
     }

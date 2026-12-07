@@ -24,7 +24,8 @@ import {
   shouldRecheckStatus,
   speechRecognitionCtor,
   statusFailureKind,
-  timeSpeedChangedAfter,
+  noteAiTimeSpeed,
+  takeAiTimeSpeedChange,
   untilAborted,
   REAL_TIME_SPEED,
   type StarmapAiChatResponse,
@@ -365,7 +366,7 @@ function AiChat({
   const runRef = useRef<AbortController | null>(null); // 진행 중인 별지도 스텝 실행
   const utteranceRef = useRef<SpeechSynthesisUtterance | null>(null); // AI 가 읽고 있는 발화
   const aiLockRef = useRef<number | null>(null); // AI 의 camera-move 가 잡은 카메라 추적 대상
-  const aiTimeSpeedRef = useRef(false); // AI 의 set-time 이 시간 배속을 실시간이 아닌 값으로 바꿔 두었는지
+  const aiZoomRef = useRef(false); // 진행 중인 실행에서 AI 가 시야(fov) 애니메이션을 시작했는지
   const recognitionRef = useRef<RecognitionLike | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const openRef = useRef(open);
@@ -400,21 +401,28 @@ function AiChat({
     if (lockId !== null) getControl()?.releaseLockIf(lockId);
   }, [getControl]);
 
-  /** 진행 중인 스텝 실행을 멈춘다. 실행 중이었다면 AI 가 시작한 카메라 이동도 그 자리에서 세운다. */
+  /**
+   * AI 가 바꿔 둔 시간 배속을 실시간으로 되돌린다(빨리 도는 하늘이 남거나 교육 프로그램이 그 상태로
+   * 시작하지 않게). 기록은 모듈 전역이라 패널이 내려간 뒤에는 교육 시작이 대신 되돌린다.
+   */
+  const restoreAiTimeSpeed = useCallback(() => {
+    if (takeAiTimeSpeedChange()) getControl()?.setTimeSpeed(REAL_TIME_SPEED);
+  }, [getControl]);
+
+  /**
+   * 진행 중인 스텝 실행을 멈춘다. 실행 중이었다면 AI 가 시작한 카메라 이동·확대를 그 자리에서 세우고
+   * 바꿔 둔 시간 배속도 실시간으로 되돌린다(끝까지 실행된 뒤의 배속은 사용자가 보도록 둔다).
+   */
   const cancelRun = useCallback(() => {
     const run = runRef.current;
     if (!run) return;
     runRef.current = null;
     run.abort();
     releaseAiCamera();
-  }, [releaseAiCamera]);
-
-  /** AI 가 바꿔 둔 시간 배속을 실시간으로 되돌린다(교육 프로그램이 빨리 도는 하늘에서 시작하지 않게). */
-  const restoreAiTimeSpeed = useCallback(() => {
-    if (!aiTimeSpeedRef.current) return;
-    aiTimeSpeedRef.current = false;
-    getControl()?.setTimeSpeed(REAL_TIME_SPEED);
-  }, [getControl]);
+    if (aiZoomRef.current) getControl()?.stopZoom();
+    aiZoomRef.current = false;
+    restoreAiTimeSpeed();
+  }, [releaseAiCamera, restoreAiTimeSpeed, getControl]);
 
   // 교육 프로그램이 시작되면 페이지가 이 함수를 (오버레이를 지우기 전에) 동기로 부른다.
   // 기다리던 질문도 끊는다 — 교육이 끝난 뒤 늦게 온 답이 별지도를 움직이거나 말하지 않게.
@@ -446,10 +454,11 @@ function AiChat({
       requestRef.current = null;
       cancelRun();
       releaseAiCamera();
+      restoreAiTimeSpeed();
       cancelAiSpeech();
       recognitionRef.current?.abort();
     },
-    [cancelRun, releaseAiCamera, cancelAiSpeech],
+    [cancelRun, releaseAiCamera, restoreAiTimeSpeed, cancelAiSpeech],
   );
 
   useEffect(() => {
@@ -498,6 +507,7 @@ function AiChat({
       cancelRun();
       const run = new AbortController();
       runRef.current = run;
+      aiZoomRef.current = false;
       const { signal } = run;
       let warnings = 0;
       try {
@@ -511,7 +521,8 @@ function AiChat({
           steps,
           (step) => {
             const lockBefore = control.currentLockId();
-            aiTimeSpeedRef.current = timeSpeedChangedAfter(aiTimeSpeedRef.current, step);
+            noteAiTimeSpeed(step);
+            if (step.type === "camera-move" && step.fov !== undefined) aiZoomRef.current = true;
             const done = executeStep(step, control, {
               // 허용한 스텝에는 글·이미지가 없다. 답변은 채팅창에만 보인다.
               onText: () => {},
@@ -539,7 +550,11 @@ function AiChat({
           setNote(messageId, "일부 천체는 별지도에서 찾지 못했어요.");
         }
       } finally {
-        if (runRef.current === run) runRef.current = null;
+        if (runRef.current === run) {
+          runRef.current = null;
+          // camera-move 는 확대 시간만큼 기다린 뒤 끝나므로 끝까지 실행됐으면 진행 중인 확대가 없다
+          aiZoomRef.current = false;
+        }
       }
     },
     [isEducationActive, getControl, cancelRun, onClearOverlays, setNote],
