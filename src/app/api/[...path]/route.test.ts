@@ -48,11 +48,20 @@ test("/api 접두사를 떼고 쿼리까지 붙여 설정된 백엔드로만 보
   assert.equal(sent[0].body, undefined);
 });
 
-test("이상한 경로(//host, @host, 인코딩된 ..)도 다른 호스트로 새지 않는다(오픈 프록시 아님)", async () => {
-  for (const p of ["/api//evil.example/x", "/api/@evil.example/x", "/api/..%2f..%2fevil", "/api/%2F%2Fevil.example", "/api/x/../../evil"]) {
+test("/api@host·//host·/api 밖 경로는 백엔드로 보내지 않고 400", async () => {
+  for (const p of ["/api@evil.example", "/api@evil.example/x", "/api//evil.example/x", "/api/x/../../evil"]) {
+    const res = await route.GET(request(p));
+    assert.equal(res.status, 400, p);
+    assert.deepEqual(await res.json(), { success: false, message: "Invalid proxy path" });
+  }
+  assert.equal(sent.length, 0);
+});
+
+test("인코딩된 슬래시·@·.. 는 경로 문자로만 남아 설정된 백엔드로 간다", async () => {
+  for (const p of ["/api/@evil.example/x", "/api/..%2f..%2fevil", "/api/%2F%2Fevil.example"]) {
     await route.GET(request(p));
   }
-  assert.equal(sent.length, 5);
+  assert.equal(sent.length, 3);
   for (const s of sent) {
     assert.equal(new URL(s.url).origin, "https://backend.internal:8443", s.url);
   }
