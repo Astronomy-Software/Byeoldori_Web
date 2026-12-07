@@ -5,6 +5,7 @@
 #   1) <base href="/stellarium/">          — 자산 경로 보정
 #   2) history.replaceState('/')            — Vue Router(history mode) 경로 리셋
 #   3) stellarium-web-engine.wasm 복사      — unhashed 참조 호환
+#   4) 소스맵·안 쓰는 폰트 제거             — 배포 용량 절감
 #
 # 이 스크립트는 "Vue 프론트 + 엔진" 전체 재빌드를 하지 않는다.
 # 엔진 재컴파일은 Emscripten이 필요하므로 Docker 경유(vendor 경로의 Makefile 참조).
@@ -58,6 +59,25 @@ if [ -d "$DST/js" ]; then
   else
     echo "   = WASM 사본 이미 존재 또는 불필요"
   fi
+fi
+
+# ─────────────────────────────────────────────
+# 4) 배포에 필요 없는 파일 정리
+#    - *.js.map(소스맵, 수 MB)과 그 참조 주석
+#    - 쓰지 않는 NotoSansKR-Regular.ttf (app.js 의 setFont 는 regular·bold 모두 Bold 를 쓴다)
+#    한글 폰트(NotoSansKR-Bold.ttf)는 scripts/subset-starmap-font.mjs 로 줄인 파일을 둔다.
+# ─────────────────────────────────────────────
+if [ -d "$DST/js" ]; then
+  for map in "$DST"/js/*.js.map; do
+    [ -e "$map" ] || continue
+    rm -f "$map"
+    echo "   - 소스맵 제거: $(basename "$map")"
+  done
+  sed -i -E '${/^\/\/# sourceMappingURL=.*\.js\.map[[:space:]]*$/d}' "$DST"/js/*.js
+fi
+if [ -f "$DST/fonts/NotoSansKR-Regular.ttf" ] && ! grep -q "NotoSansKR-Regular" "$DST"/js/*.js; then
+  rm -f "$DST/fonts/NotoSansKR-Regular.ttf"
+  echo "   - 쓰지 않는 NotoSansKR-Regular.ttf 제거"
 fi
 
 echo "✅ 완료"
