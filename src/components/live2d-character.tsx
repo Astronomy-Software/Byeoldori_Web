@@ -135,7 +135,8 @@ export function Live2DCharacter({
         );
         if (cancelled) {
           // 불러오는 사이 화면을 떠났으면 stage 에 붙지 않은 모델을 직접 해제한다.
-          model.destroy({ children: true, texture: true, baseTexture: true });
+          // 텍스처는 URL 별 공용 캐시라 다른 캐릭터가 같이 쓸 수 있으므로 해제하지 않는다.
+          model.destroy({ children: true });
           return;
         }
 
@@ -170,12 +171,9 @@ export function Live2DCharacter({
       cancelled = true;
       cancelDeferred?.();
       characterManager.unregister();
-      // stage 의 모델과 텍스처까지 해제한다(화면을 오갈 때마다 GPU 메모리가 쌓이지 않게).
-      app?.destroy(false, {
-        children: true,
-        texture: true,
-        baseTexture: true,
-      });
+      // stage 의 모델까지 해제한다(화면을 오갈 때마다 모델·티커가 쌓이지 않게).
+      // 텍스처는 URL 별 공용 캐시(같은 모델을 쓰는 다른 캐릭터와 공유)라 해제하지 않는다 — 렌더러를 없애면 GPU 쪽 자원은 함께 정리된다.
+      app?.destroy(false, { children: true });
     };
   }, [lazy, scale]);
 

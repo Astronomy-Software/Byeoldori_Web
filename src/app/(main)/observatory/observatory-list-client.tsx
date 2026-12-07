@@ -470,6 +470,7 @@ export default function ObservatoryListClient() {
         <button
           onClick={toggleLightPollution}
           aria-pressed={lpOn}
+          aria-label="광공해 지도"
           className={`flex items-center gap-1.5 rounded-full px-3 py-2 text-xs font-medium shadow-lg transition-colors ${
             lpOn
               ? "bg-warning text-space-950"
