@@ -10,6 +10,7 @@ import {
   updateReview,
 } from "@/lib/api/community";
 import { uploadImage } from "@/lib/api/files";
+import { PhotoLocationNotice } from "@/components/editor/photo-location-notice";
 import { getSitesByKeyword } from "@/lib/api/observation-sites";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -364,6 +365,7 @@ export default function EditPostPage() {
           {isUploading && (
             <p className="mt-1 text-xs text-text-tertiary">업로드 중...</p>
           )}
+          <PhotoLocationNotice className="mt-1" />
         </div>
 
         <Button
