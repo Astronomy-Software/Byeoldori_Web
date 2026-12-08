@@ -12,6 +12,7 @@ import {
   createEducationPost,
 } from "@/lib/api/community";
 import { uploadImage } from "@/lib/api/files";
+import { PhotoLocationNotice } from "@/components/editor/photo-location-notice";
 import { clientErrorMessage } from "@/lib/api/error-message";
 import {
   exceedsImageLimit,
@@ -364,6 +365,7 @@ function NewPostInner() {
           {isUploading && (
             <p className="text-xs text-text-tertiary">업로드 중...</p>
           )}
+          <PhotoLocationNotice />
         </div>
 
         <p className="text-xs text-text-tertiary">
