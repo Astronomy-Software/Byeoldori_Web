@@ -1,3 +1,64 @@
 {
-  "exceptions": []
+  "exceptions": [
+    {
+      "package": "next@16.5.2",
+      "reason": "Next.js 2026-12-15 보안 릴리스(v16.5.2, https://github.com/vercel/next.js/releases/tag/v16.5.2). 16.4.x 에는 수정이 없고 16.5.2 에서만 고쳐져 14일을 기다리지 않는다.",
+      "recheck": "2026-12-30"
+    },
+    {
+      "package": "@next/env@16.5.2",
+      "reason": "next@16.5.2 보안 업데이트와 같은 버전으로 고정돼 함께 올라가는 Next.js 패키지(이유는 next@16.5.2 항목).",
+      "recheck": "2026-12-30"
+    },
+    {
+      "package": "@next/swc-darwin-arm64@16.5.2",
+      "reason": "next@16.5.2 보안 업데이트와 같은 버전으로 고정돼 함께 올라가는 Next.js 패키지(이유는 next@16.5.2 항목).",
+      "recheck": "2026-12-30"
+    },
+    {
+      "package": "@next/swc-darwin-x64@16.5.2",
+      "reason": "next@16.5.2 보안 업데이트와 같은 버전으로 고정돼 함께 올라가는 Next.js 패키지(이유는 next@16.5.2 항목).",
+      "recheck": "2026-12-30"
+    },
+    {
+      "package": "@next/swc-linux-arm64-gnu@16.5.2",
+      "reason": "next@16.5.2 보안 업데이트와 같은 버전으로 고정돼 함께 올라가는 Next.js 패키지(이유는 next@16.5.2 항목).",
+      "recheck": "2026-12-30"
+    },
+    {
+      "package": "@next/swc-linux-arm64-musl@16.5.2",
+      "reason": "next@16.5.2 보안 업데이트와 같은 버전으로 고정돼 함께 올라가는 Next.js 패키지(이유는 next@16.5.2 항목).",
+      "recheck": "2026-12-30"
+    },
+    {
+      "package": "@next/swc-linux-x64-gnu@16.5.2",
+      "reason": "next@16.5.2 보안 업데이트와 같은 버전으로 고정돼 함께 올라가는 Next.js 패키지(이유는 next@16.5.2 항목).",
+      "recheck": "2026-12-30"
+    },
+    {
+      "package": "@next/swc-linux-x64-musl@16.5.2",
+      "reason": "next@16.5.2 보안 업데이트와 같은 버전으로 고정돼 함께 올라가는 Next.js 패키지(이유는 next@16.5.2 항목).",
+      "recheck": "2026-12-30"
+    },
+    {
+      "package": "@next/swc-win32-arm64-msvc@16.5.2",
+      "reason": "next@16.5.2 보안 업데이트와 같은 버전으로 고정돼 함께 올라가는 Next.js 패키지(이유는 next@16.5.2 항목).",
+      "recheck": "2026-12-30"
+    },
+    {
+      "package": "@next/swc-win32-x64-msvc@16.5.2",
+      "reason": "next@16.5.2 보안 업데이트와 같은 버전으로 고정돼 함께 올라가는 Next.js 패키지(이유는 next@16.5.2 항목).",
+      "recheck": "2026-12-30"
+    },
+    {
+      "package": "@opennextjs/cloudflare@1.20.20",
+      "reason": "Next 16.5 호환에 필요하다. 1.20.19 는 Next 16.5 에서 Worker 의 동적 페이지가 전부 500 난다(opennextjs-cloudflare#1530, 1.20.20 에서 수정). next@16.5.2 보안 업데이트와 함께 올린다.",
+      "recheck": "2026-12-30"
+    },
+    {
+      "package": "@opennextjs/aws@4.2.2",
+      "reason": "@opennextjs/cloudflare@1.20.20 이 이 버전으로 고정해 함께 올라간다(Next 16.5 호환, opennextjs-cloudflare#1530).",
+      "recheck": "2026-12-30"
+    }
+  ]
 }
